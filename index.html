@@ -1,0 +1,2746 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>📞 Аналитика звонков — фильтр длительности</title>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <style>
+        * { box-sizing: border-box; font-family: 'Inter', system-ui, sans-serif; }
+        body { margin: 0; min-height: 100vh; background: #f5f7fb; padding: 20px; }
+        .app { max-width: 1600px; margin: 0 auto; }
+        .card { background: white; border-radius: 20px; padding: 20px 24px; box-shadow: 0 8px 20px rgba(0,0,0,0.02); border: 1px solid #eef2f6; margin-bottom: 24px; }
+        .filters { display: flex; flex-wrap: wrap; gap: 20px 30px; margin-bottom: 16px; }
+        .filter-group { display: flex; flex-direction: column; gap: 6px; min-width: 200px; }
+        label { font-weight: 600; font-size: 13px; color: #475569; text-transform: uppercase; letter-spacing: 0.3px; }
+        .hint-text { font-size: 10px; color: #94a3b8; text-transform: none; font-weight: normal; margin-left: 4px; }
+        select[multiple] { padding: 8px; border-radius: 12px; border: 1px solid #d1d9e6; background: white; font-size: 14px; min-height: 90px; }
+        select[multiple]:focus { outline: 2px solid #3b82f6; border-color: transparent; }
+        select, input { padding: 10px 14px; border-radius: 30px; border: 1px solid #d1d9e6; background: white; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap: 16px; margin-bottom: 20px; }
+        .kpi-item { background: #f8fafc; border-radius: 18px; padding: 16px; border-left: 5px solid; }
+        .kpi-label { font-size: 14px; color: #64748b; margin-bottom: 8px; }
+        .kpi-value { font-size: 32px; font-weight: 700; color: #0f172a; cursor: pointer; }
+        .charts-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-bottom: 24px; }
+        .chart-box { background: white; border-radius: 18px; padding: 16px; border: 1px solid #eef2f6; display: flex; flex-direction: column; }
+        .table-container { max-height: 400px; overflow: auto; border-radius: 16px; border: 1px solid #e2e8f0; background: white; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th { background: #f1f5f9; padding: 12px 8px; font-weight: 600; position: sticky; top: 0; z-index: 10;}
+        td { padding: 10px 8px; border-bottom: 1px solid #edf2f7; }
+        .status-badge { padding: 4px 10px; border-radius: 30px; font-weight: 500; display: inline-block; }
+        .status-принято { background: #dcfce7; color: #166534; }
+        .status-пропущено { background: #fee2e2; color: #991b1b; }
+        .status-занято { background: #fff3cd; color: #856404; }
+        .btn { background: #3b82f6; color: white; border: none; padding: 10px 24px; border-radius: 40px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+        .btn:hover { background: #2563eb; }
+        .btn-outline { background: white; border: 1px solid #cbd5e1; color: #1e293b; padding: 10px 24px; border-radius: 40px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+        .btn-outline:hover { background: #f8fafc; }
+        .btn-sm { padding: 6px 14px; font-size: 13px; }
+        .export-bar { display: flex; gap: 12px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+        .toast { position: fixed; bottom: 24px; right: 24px; background: #1e293b; color: white; padding: 10px 20px; border-radius: 40px; opacity:0; transition:0.2s; pointer-events: none; z-index: 999; }
+        .employee-header { display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; margin-bottom: 12px; }
+        .employee-header h3 { margin: 0; }
+        .toggle-icon { font-size: 20px; transition: transform 0.2s; }
+        .employee-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+        .employee-tag { background: #eef2ff; border-radius: 20px; padding: 6px 14px; display: inline-flex; align-items: center; gap: 8px; }
+        .employee-tag button { background: none; border: none; cursor: pointer; font-weight: bold; color: #64748b; font-size: 16px; }
+        .employee-tag button:hover { color: #ef4444; }
+        .preset-bar { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+        .inline-select { min-width: 180px; }
+        .hidden { display: none; }
+        .suggest-wrapper { position: relative; flex:1; }
+        .suggest-list { position: absolute; background: white; border: 1px solid #d1d9e6; border-radius: 16px; max-height: 200px; overflow-y: auto; width: 100%; z-index: 50; list-style: none; padding: 4px 0; margin-top: 4px; box-shadow: 0 6px 12px rgba(0,0,0,0.05); }
+        .suggest-list li { padding: 8px 16px; cursor: pointer; }
+        .suggest-list li:hover { background: #eef2ff; }
+        #statusLegend { margin-top: auto; padding-top: 16px; text-align: center; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+        .perc-badge { display: inline-block; padding: 2px 6px; border-radius: 6px; font-weight: bold; font-size: 12px; background: rgba(0,0,0,0.05); }
+        .ai-box { background: linear-gradient(135deg, #f0fdfa, #e0f2fe); border: 1px solid #bae6fd; border-radius: 18px; padding: 20px; margin-bottom: 24px; }
+        .ai-box h3 { margin-top: 0; color: #0369a1; display: flex; align-items: center; gap: 8px; }
+        .ai-result { margin-top: 16px; font-size: 14px; line-height: 1.6; color: #334155; white-space: pre-wrap; background: white; padding: 16px; border-radius: 12px; display: none; }
+        .active-filter-tag { background: #e0f2fe; border: 1px solid #bae6fd; color: #0369a1; border-radius: 16px; padding: 4px 12px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+        .active-filter-tag button { background: none; border: none; cursor: pointer; color: #0ea5e9; font-weight: bold; font-size: 14px; padding: 0; display: flex; align-items: center; }
+        .active-filter-tag button:hover { color: #0284c7; }
+        .tabs-nav { display: flex; gap: 4px; margin: 20px 0; border-bottom: 2px solid #e2e8f0; flex-wrap: wrap; }
+        .tab-btn { padding: 12px 20px; border: none; background: transparent; cursor: pointer; font-weight: 600; color: #64748b; border-bottom: 3px solid transparent; margin-bottom: -2px; transition: 0.2s; font-size: 14px; border-radius: 8px 8px 0 0; }
+        .tab-btn:hover { color: #0f172a; background: #f1f5f9; }
+        .tab-btn.active { color: #3b82f6; border-bottom-color: #3b82f6; background: #eff6ff; }
+        .spam-icon { display: inline-block; width: 20px; height: 20px; border-radius: 4px; text-align: center; font-size: 12px; font-weight: 700; text-decoration: none; margin-left: 4px; line-height: 20px; vertical-align: middle; cursor: pointer; }
+        .spam-icon.yandex { background: #fc3f1d; color: white; }
+        .spam-icon.yandex:hover { background: #d62f0f; }
+        .spam-icon.tbank { background: #ffdd2d; color: #1d1d1d; }
+        .spam-icon.tbank:hover { background: #f0c800; }
+        .phone-cell { white-space: nowrap; }
+    </style>
+</head>
+<body>
+<div class="app">
+    <h1>📊 Аналитика звонков</h1>
+
+    <div class="card">
+        <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 16px;">
+            <input type="file" id="csvFileInput" accept=".csv" style="display:none;">
+            <button class="btn-outline" id="uploadCsvBtn">📁 Загрузить CSV (автораспределение)</button>
+            <button class="btn-outline" id="clearDataBtn">🗑️ Очистить данные текущего раздела</button>
+            <span id="recordCountLabel" style="margin-left: auto; color: #475569; font-weight: 500;"></span>
+        </div>
+        <p style="font-size:13px; color:#64748b; margin:0;">Записи распределяются по отделам согласно спискам фамилий. Неопознанные попадают в «Другие» (видны во «Все звонки»).</p>
+    </div>
+
+    <div class="card">
+        <h3 style="margin: 0 0 12px 0;">🌐 Загрузка из LPTracker API</h3>
+        <div style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
+            <div class="filter-group" style="min-width: 280px; flex: 1;">
+                <label>Bearer-токен <span class="hint-text">(живёт ~7 дней)</span></label>
+                <input type="password" id="lptToken" placeholder="eyJ0eXAiOiJKV1Qi..." style="width: 100%;">
+            </div>
+            <div class="filter-group" style="min-width: 120px;">
+                <label>project_id</label>
+                <input type="text" id="lptProjectId" placeholder="40374" style="width: 100%;">
+            </div>
+            <div class="filter-group" style="min-width: 140px;">
+                <label>Дата с</label>
+                <input type="date" id="lptDateFrom" style="width: 100%;">
+            </div>
+            <div class="filter-group" style="min-width: 140px;">
+                <label>Дата по</label>
+                <input type="date" id="lptDateTo" style="width: 100%;">
+            </div>
+            <button class="btn" id="lptFetchBtn">⬇️ Загрузить</button>
+            <button class="btn-outline" id="lptCopyReportBtn" style="border-color:#10b981; color:#065f46;">📋 Отчёт за сегодня</button>
+        </div>
+        <div style="display: flex; gap: 16px; align-items: center; margin-top: 12px; flex-wrap: wrap;">
+            <span id="lptStatus" style="font-size: 13px; color: #475569;"></span>
+            <a href="#" id="lptHowToToken" style="font-size: 12px; color: #3b82f6; margin-left: auto;">Как получить токен?</a>
+        </div>
+        <div style="display: flex; gap: 16px; align-items: center; margin-top: 16px; padding-top: 16px; border-top: 1px solid #e2e8f0; flex-wrap: wrap;">
+            <label style="display: flex; gap: 8px; align-items: center; cursor: pointer;">
+                <input type="checkbox" id="lptAutocheckEnabled">
+                <span style="font-weight: 600; font-size: 13px;">🔔 Автопроверка каждые 5 мин (BUSY 0 сек)</span>
+            </label>
+            <label style="font-size: 13px; color: #475569; display: flex; gap: 6px; align-items: center;">Порог %:
+                <input type="number" id="lptAutocheckThreshold" min="1" max="100" step="1" style="width: 70px; padding: 6px 10px;">
+            </label>
+            <label style="font-size: 13px; color: #475569; display: flex; gap: 6px; align-items: center;">Мин. звонков:
+                <input type="number" id="lptAutocheckMinCalls" min="1" step="1" style="width: 70px; padding: 6px 10px;">
+            </label>
+            <button class="btn-outline btn-sm" id="lptCheckNowBtn">🔍 Проверить сейчас</button>
+            <span id="lptAutocheckStatus" style="font-size: 12px; color: #64748b; flex: 1 1 100%; min-width: 200px; margin-top: 4px;"></span>
+        </div>
+    </div>
+
+    <div class="tabs-nav" id="tabsNav">
+        <button class="tab-btn active" data-tab="analytics">📊 Аналитика телефонии</button>
+        <button class="tab-btn" data-tab="journal">📋 Журнал звонков</button>
+        <button class="tab-btn" data-tab="phones">📞 Телефоны</button>
+        <button class="tab-btn" data-tab="lpstats">📈 Аналитика LPT</button>
+    </div>
+
+    <div class="card" id="employeePanelCard">
+        <div class="employee-header" id="toggleEmployeePanel">
+            <span class="toggle-icon" id="toggleIcon">▼</span>
+            <h3>👥 Управление сотрудниками (<span id="currentCategoryLabel">Юр.лица</span>)</h3>
+            <span style="margin-left: auto; font-size: 14px; color: #64748b;">нажмите, чтобы свернуть</span>
+        </div>
+        <div id="employeePanelContent">
+            <div class="employee-tags" id="employeeTagsContainer"></div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <div class="suggest-wrapper" style="min-width: 240px;">
+                    <input type="text" id="employeeSuggestInput" placeholder="Начните вводить фамилию или имя (весь список)" style="width:100%;" autocomplete="off">
+                    <ul class="suggest-list hidden" id="suggestList"></ul>
+                </div>
+                <button class="btn btn-sm" id="addSelectedBtn">➕ Добавить выбранное</button>
+                <button class="btn-outline btn-sm" id="addAllFromDataBtn">📋 Все из данных (по отделу)</button>
+                <button class="btn-outline btn-sm" id="addFromClipboardBtn">📎 Из буфера</button>
+            </div>
+            <div class="preset-bar">
+                <input type="text" id="presetName" placeholder="Имя пресета" style="width:160px;">
+                <button class="btn-outline btn-sm" id="savePresetBtn">💾 Сохранить пресет</button>
+                <select id="presetSelect" style="width:180px;"><option value="">— Загрузить пресет —</option></select>
+                <button class="btn-outline btn-sm" id="deletePresetBtn">🗑️ Удалить пресет</button>
+            </div>
+            <p style="font-size:12px; color:#64748b; margin-top:8px;">✎ — редактировать, ✕ — удалить. Автоподбор по всем именам из загруженных CSV.</p>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="filters">
+            <div class="filter-group">
+                <label>🏢 Режим просмотра</label>
+                <select id="viewModeSelect" class="inline-select" style="margin-top:4px;">
+                    <option value="all" selected>Все звонки</option>
+                    <option value="legal">Юридические лица</option>
+                    <option value="individual">Физические лица</option>
+                </select>
+            </div>
+            <div id="callFiltersGroup" style="display: contents;">
+                <div class="filter-group">
+                    <label>👥 Сотрудники <span class="hint-text">(Ctrl/Cmd)</span></label>
+                    <select id="employeeFilter" multiple size="3"></select>
+                </div>
+                <div class="filter-group">
+                    <label>📞 Тип <span class="hint-text">(Ctrl/Cmd)</span></label>
+                    <select id="typeFilter" multiple size="3"></select>
+                </div>
+                <div class="filter-group">
+                    <label>✅ Статус <span class="hint-text">(Ctrl/Cmd)</span></label>
+                    <select id="statusFilter" multiple size="3"></select>
+                </div>
+                <div class="filter-group">
+                    <label>📅 Дата <span class="hint-text">(Ctrl/Cmd)</span></label>
+                    <select id="dateFilter" multiple size="3"></select>
+                </div>
+                <div class="filter-group">
+                    <label>⏱️ Длительность <span class="hint-text">(Ctrl/Cmd)</span></label>
+                    <select id="durationFilter" multiple size="3">
+                        <option value="zero">0 секунд</option>
+                        <option value="less30">Менее 30 секунд</option>
+                        <option value="ge30">30 секунд и более</option>
+                    </select>
+                </div>
+                <div style="margin-left: auto; align-self: center;">
+                    <button class="btn-outline" id="resetFiltersBtn">Сбросить фильтры</button>
+                </div>
+            </div>
+        </div>
+        
+        <div id="activeFiltersContainer" class="hidden" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #e2e8f0; width: 100%; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <span style="font-size: 13px; color: #64748b; font-weight: 600;">Активные фильтры:</span>
+            <div id="activeFiltersList" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
+        </div>
+    </div>
+
+    <div class="card hidden" id="phonesCard">
+        <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom:16px; flex-wrap: wrap; gap: 12px;">
+            <h3 style="margin:0;">📞 Наши номера телефонов</h3>
+            <div style="display:flex; gap:8px; flex-wrap: wrap;">
+                <button class="btn" id="phonesFetchBtn">⬇️ Загрузить номера из LPTracker</button>
+                <button class="btn-outline" id="phonesCopyBtn">📋 Копировать список</button>
+                <button class="btn-outline" id="phonesSpamYandexBtn" style="border-color:#fc3f1d; color:#fc3f1d;" title="Открыть Яндекс-поиск по всем нашим номерам">🔍 Спам-чек Яндекс</button>
+                <button class="btn-outline" id="phonesSpamTbankBtn" style="border-color:#ffcc00; color:#9a7a00;" title="Открыть ТБанк «Кто звонил» по всем нашим номерам">🏦 Спам-чек ТБанк</button>
+                <button class="btn-outline" id="phonesAutoCheckBtn" style="border-color:#0ea5e9; color:#0369a1;" title="Автоматическая проверка всех номеров через CORS-прокси (~1-2 сек на номер)">🤖 Автопроверка ТБанк</button>
+            </div>
+        </div>
+        <div id="phonesStatus" style="font-size:13px; color:#475569; margin-bottom:12px;"></div>
+        <div class="kpi-grid" id="phonesKpiContainer"></div>
+        <div style="margin-top: 24px; padding-top: 24px; border-top: 1px solid #e2e8f0;">
+            <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+                <h4 style="margin:0;">👤 Отображаемые номера сотрудников <span id="callerSchemeCount" style="color:#64748b; font-weight:400;"></span></h4>
+                <button class="btn-outline" id="callerSchemeFetchBtn" style="border-color:#0ea5e9; color:#0369a1;">⬇️ Загрузить сценарий</button>
+            </div>
+            <div id="callerSchemeStatus" style="font-size:13px; color:#475569; margin-bottom:8px;"></div>
+            <div id="callerSchemeProjectDefault" style="font-size:13px; color:#475569; margin-bottom:8px;"></div>
+            <div class="table-container" style="max-height:400px;">
+                <table id="callerSchemeTable">
+                    <thead><tr><th>Отображаемый номер</th><th>Тип</th></tr></thead>
+                    <tbody><tr><td colspan="2" style="color:#94a3b8; text-align:center; padding:20px;">Нет данных — нажмите «Загрузить сценарий»</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 12px;" id="phonesTablesGrid">
+            <div>
+                <h4 style="margin: 0 0 8px 0; color:#0369a1;">📌 Статические номера <span id="phonesStaticCount" style="color:#64748b; font-weight:400;"></span></h4>
+                <div class="table-container" style="max-height:500px;">
+                    <table id="phonesStaticTable">
+                        <thead><tr><th>Номер</th><th>Источник / Платформа</th><th>Сайт</th><th>Спам</th><th>ID</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+            <div>
+                <h4 style="margin: 0 0 8px 0; color:#9333ea;">🔄 Динамические номера <span id="phonesDynamicCount" style="color:#64748b; font-weight:400;"></span></h4>
+                <div class="table-container" style="max-height:500px;">
+                    <table id="phonesDynamicTable">
+                        <thead><tr><th>Номер</th><th>Источник коллтрекинга</th><th>Кампания</th><th>Сайт</th><th>Спам</th><th>ID</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="analyticsWrapper">
+    <div class="kpi-grid" id="kpiContainer"></div>
+
+    <div class="charts-row">
+        <div class="chart-box" style="justify-content: flex-start;">
+            <h3 style="margin-top:0;">Статусы звонков</h3>
+            <div style="position: relative; height: 200px; width: 100%; display: flex; justify-content: center;">
+                <canvas id="statusChart"></canvas>
+            </div>
+            <div id="statusLegend"></div>
+        </div>
+        <div class="chart-box">
+            <h3 style="margin-top:0;">Топ сотрудников</h3>
+            <canvas id="employeeChart"></canvas>
+        </div>
+        <div class="chart-box">
+            <h3 style="margin-top:0;">Активность по часам</h3>
+            <canvas id="hourlyChart"></canvas>
+        </div>
+    </div>
+
+    <div class="ai-box">
+        <h3>🤖 AI-Аналитик (Gemini)</h3>
+        <p style="font-size: 13px; color: #475569; margin-bottom: 16px;">Нейросеть проанализирует текущую выборку и даст рекомендации по улучшению дозваниваемости.</p>
+        <button class="btn" id="runAiBtn" style="background: #0ea5e9;">✨ Получить AI-рекомендации</button>
+        <div id="aiLoading" style="display: none; margin-top: 16px; font-size: 14px; color: #0369a1;">Анализируем данные... ⏳</div>
+        <div id="aiResult" class="ai-result"></div>
+    </div>
+
+    <div class="card">
+        <h3>📋 Статистика по сотрудникам (вкл. %)</h3>
+        <div class="table-container" style="max-height:300px;">
+            <table id="employeeStatsTable">
+                <thead>
+                    <tr>
+                        <th>Сотрудник</th>
+                        <th>Всего</th>
+                        <th>Принято</th>
+                        <th>Пропущено</th>
+                        <th>Занято</th>
+                        <th>Сумма (₽)</th>
+                        <th>Ср.длительность</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+    </div>
+
+    <div id="journalWrapper" class="hidden">
+        <div class="card">
+            <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom:12px;">
+                <h3 style="margin:0;">📞 Журнал звонков</h3>
+                <input type="text" id="searchInput" placeholder="🔍 Поиск по журналу..." style="width:300px;">
+            </div>
+            <div class="table-container" style="max-height:600px;">
+                <table id="callsTable">
+                    <thead id="callsHeader"></thead>
+                    <tbody id="callsBody"></tbody>
+                </table>
+            </div>
+            <div class="export-bar">
+                <select id="exportEmployeeSelect" multiple size="2" style="min-width:200px;" title="Выберите конкретных сотрудников (Ctrl/Cmd)"></select>
+                <button class="btn-outline" id="exportXlsxManagerBtn" style="border-color:#10b981; color:#065f46;">📊 XLSX: Сводка по менеджерам (%)</button>
+                <button class="btn-outline" id="exportReachabilityBtn" style="border-color:#8b5cf6; color:#5b21b6;">📊 XLSX: Отчет по дозваниваемости (Физ + Юр)</button>
+                <button class="btn-outline" id="exportCsvManagerBtn" style="border-color:#3b82f6; color:#1e40af;">📄 CSV: Сводка по менеджерам (%)</button>
+                <button class="btn-outline" id="exportFullCsvBtn" style="margin-left:auto;">📑 Экспорт полного журнала</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card hidden" id="lpStatsCard">
+        <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom:16px; flex-wrap: wrap; gap: 12px;">
+            <h3 style="margin:0;">📈 Аналитика LPTracker</h3>
+            <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+                <div class="filter-group" style="min-width: 140px;">
+                    <label>Дата с</label>
+                    <input type="date" id="lpStatsFrom" style="width: 100%;">
+                </div>
+                <div class="filter-group" style="min-width: 140px;">
+                    <label>Дата по</label>
+                    <input type="date" id="lpStatsTo" style="width: 100%;">
+                </div>
+                <button class="btn" id="lpStatsFetchBtn">⬇️ Загрузить статистику</button>
+                <button class="btn-outline" id="lpStatsRefreshAllBtn" style="border-color:#0ea5e9; color:#0369a1;" title="Перезагружает: список номеров, сценарий (сотрудники) и статистику">🔄 Обновить всё</button>
+            </div>
+        </div>
+        <div id="lpStatsStatus" style="font-size:13px; color:#475569; margin-bottom:12px;"></div>
+        <div class="kpi-grid" id="lpStatsKpi"></div>
+        <div id="lpStatsTablesGrid" style="margin-top: 16px;"></div>
+        <details style="margin-top:16px;">
+            <summary style="cursor:pointer; color:#64748b; font-size:13px;">Сырой ответ API (для отладки)</summary>
+            <pre id="lpStatsRaw" style="background:#f8fafc; padding:12px; border-radius:8px; overflow:auto; max-height:300px; font-size:11px; color:#334155;"></pre>
+        </details>
+    </div>
+</div>
+<div id="toast" class="toast">Скопировано</div>
+
+<script>
+    (function(){
+        // ---------- СОСТОЯНИЕ ----------
+        let currentView = 'all';
+        let currentTab = 'analytics'; // analytics | journal | phones | lpstats
+        const TAB_STORAGE = 'active_tab_v1';
+        let legalData = [], individualData = [], otherData = [];
+        let legalEmployees = new Set(['Иванов Иван Иванович', 'Яремус Лилия Александровна', 'Лоханина Елена Викторовна', 'Трифонова Яна Александровна', 'Семенов Семён Семёнович', 'Пименова Павлина Александровна', 'Попов Артем Сергеевич', 'Агеева Татьяна Николаевна']);
+        let individualEmployees = new Set(['Сачкова Татьяна Владимировна', 'Ильченко Елена Анатольевна', 'Троянова Светлана Викторовна', 'Савина Марина Игоревна', 'Толмазова Полина Александровна', 'Данилова Марина Игоревна']);
+        
+        const LEGAL_SURNAMES = new Set(['иванов', 'яремус', 'лоханина', 'трифонова', 'семенов', 'пименова', 'попов', 'агеева']);
+        const INDIVIDUAL_SURNAMES = new Set(['сачкова', 'ильченко', 'троянова', 'савина', 'толмазова', 'данилова']);
+        const headers = ['Время звонка','Тип звонка','Откуда','Куда','Статус','Цена','Длительность разговора в секундах'];
+        
+        // DOM
+        const viewModeSelect = document.getElementById('viewModeSelect');
+        const employeePanelCard = document.getElementById('employeePanelCard');
+        const togglePanel = document.getElementById('toggleEmployeePanel');
+        const panelContent = document.getElementById('employeePanelContent');
+        const toggleIcon = document.getElementById('toggleIcon');
+        const csvFileInput = document.getElementById('csvFileInput');
+        const uploadCsvBtn = document.getElementById('uploadCsvBtn');
+        const clearDataBtn = document.getElementById('clearDataBtn');
+        
+        // Фильтры
+        const employeeFilter = document.getElementById('employeeFilter');
+        const typeFilter = document.getElementById('typeFilter');
+        const statusFilter = document.getElementById('statusFilter');
+        const dateFilter = document.getElementById('dateFilter');
+        const durationFilter = document.getElementById('durationFilter');
+        const resetFiltersBtn = document.getElementById('resetFiltersBtn');
+        const searchInput = document.getElementById('searchInput');
+        
+        const kpiContainer = document.getElementById('kpiContainer');
+        const employeeStatsBody = document.querySelector('#employeeStatsTable tbody');
+        const callsHeader = document.getElementById('callsHeader');
+        const callsBody = document.getElementById('callsBody');
+        const exportEmployeeSelect = document.getElementById('exportEmployeeSelect');
+        const recordCountLabel = document.getElementById('recordCountLabel');
+        const employeeTagsContainer = document.getElementById('employeeTagsContainer');
+        const employeeSuggestInput = document.getElementById('employeeSuggestInput');
+        const suggestList = document.getElementById('suggestList');
+        const addSelectedBtn = document.getElementById('addSelectedBtn');
+        const addAllFromDataBtn = document.getElementById('addAllFromDataBtn');
+        const addFromClipboardBtn = document.getElementById('addFromClipboardBtn');
+        const currentCategoryLabel = document.getElementById('currentCategoryLabel');
+        const presetName = document.getElementById('presetName');
+        const savePresetBtn = document.getElementById('savePresetBtn');
+        const presetSelect = document.getElementById('presetSelect');
+        const deletePresetBtn = document.getElementById('deletePresetBtn');
+        const statusLegend = document.getElementById('statusLegend');
+        
+        const runAiBtn = document.getElementById('runAiBtn');
+        const aiLoading = document.getElementById('aiLoading');
+        const aiResult = document.getElementById('aiResult');
+        const exportReachabilityBtn = document.getElementById('exportReachabilityBtn');
+        
+        const activeFiltersContainer = document.getElementById('activeFiltersContainer');
+        const activeFiltersList = document.getElementById('activeFiltersList');
+
+        const apiKey = ""; // API ключ прокидывается окружением Canvas
+        
+        let statusChart, employeeChart, hourlyChart;
+        
+        // Хранилище
+        const STORAGE = {
+            legalData: 'call_legal_data_v15', individualData: 'call_individual_data_v15', otherData: 'call_other_data_v15',
+            legalEmps: 'call_legal_employees_v15', individualEmps: 'call_individual_employees_v15',
+            presets: 'employee_presets_v15'
+        };
+        let employeePresets = {};
+        
+        function saveAll() {
+            localStorage.setItem(STORAGE.legalData, JSON.stringify(legalData));
+            localStorage.setItem(STORAGE.individualData, JSON.stringify(individualData));
+            localStorage.setItem(STORAGE.otherData, JSON.stringify(otherData));
+            localStorage.setItem(STORAGE.legalEmps, JSON.stringify([...legalEmployees]));
+            localStorage.setItem(STORAGE.individualEmps, JSON.stringify([...individualEmployees]));
+            localStorage.setItem(STORAGE.presets, JSON.stringify(employeePresets));
+        }
+        
+        function loadAll() {
+            legalData = JSON.parse(localStorage.getItem(STORAGE.legalData) || '[]');
+            individualData = JSON.parse(localStorage.getItem(STORAGE.individualData) || '[]');
+            otherData = JSON.parse(localStorage.getItem(STORAGE.otherData) || '[]');
+            const legEmps = localStorage.getItem(STORAGE.legalEmps);
+            if (legEmps) legalEmployees = new Set(JSON.parse(legEmps));
+            const indEmps = localStorage.getItem(STORAGE.individualEmps);
+            if (indEmps) individualEmployees = new Set(JSON.parse(indEmps));
+            employeePresets = JSON.parse(localStorage.getItem(STORAGE.presets) || '{}');
+        }
+        
+        function getCurrentData() {
+            if (currentView === 'all') return [...legalData, ...individualData, ...otherData];
+            if (currentView === 'legal') return legalData;
+            return individualData;
+        }
+        
+        function getCurrentEmployeeSet() {
+            if (currentView === 'legal') return legalEmployees;
+            if (currentView === 'individual') return individualEmployees;
+            return null;
+        }
+        
+        // Утилиты
+        function showToast(text) { const t = document.getElementById('toast'); t.textContent = text; t.style.opacity = '1'; setTimeout(() => t.style.opacity = '0', 2000); }
+        window.copyValue = (v) => navigator.clipboard?.writeText(v).then(()=>showToast('Значение скопировано'));
+        function formatDuration(s) { 
+            if(!s || isNaN(s) || s <= 0) return '0:00'; 
+            const total = parseInt(s); const m = Math.floor(total/60); const sec = total % 60; 
+            return `${m}:${sec.toString().padStart(2,'0')}`; 
+        }
+        
+        function extractRawEmployee(row) {
+            const t = row['Тип звонка']||''; const from = row['Откуда']||''; const to = row['Куда']||'';
+            if(t.includes('Исходящий')) { if(from && !from.match(/^\+?\d/) && !from.includes('Группа') && from!=='---') return from; }
+            else if(t.includes('Входящий')) { if(to && !to.match(/^\+?\d/) && !to.includes('Группа') && to!=='---') return to; }
+            if(from && !from.match(/^\+?\d/) && !from.includes('Группа') && from!=='---') return from;
+            return 'Не указан';
+        }
+        
+        function detectDepartment(rawName) {
+            if (!rawName) return null;
+            const lower = rawName.toLowerCase().trim();
+            for (let s of LEGAL_SURNAMES) if (lower.includes(s)) return 'legal';
+            for (let s of INDIVIDUAL_SURNAMES) if (lower.includes(s)) return 'individual';
+            return null;
+        }
+        
+        function enrichData(arr) {
+            return arr.map(r => {
+                const raw = extractRawEmployee(r);
+                r._employee = raw;
+                r._price = parseFloat(r['Цена']) || 0;
+                r._duration = parseInt(r['Длительность разговора в секундах']) || 0;
+                const time = r['Время звонка'];
+                if(time) { const parts = time.split(' ')[0].split('.'); if(parts.length===3) { r._date = `${parts[0]}.${parts[1]}`; r._hour = new Date(`${parts[2]}-${parts[1]}-${parts[0]}T${time.split(' ')[1]||'00:00'}`).getHours(); } }
+                return r;
+            });
+        }
+        
+        function processRawData(parsed) {
+            const cleaned = parsed.filter(r => Object.values(r).some(v => v && String(v).trim()!==''));
+            const enriched = enrichData(cleaned);
+            const legal = [], individual = [], other = [];
+            enriched.forEach(rec => {
+                const dept = detectDepartment(rec._employee);
+                if (dept === 'legal') legal.push(rec);
+                else if (dept === 'individual') individual.push(rec);
+                else other.push(rec);
+            });
+            return { legal, individual, other };
+        }
+
+        // ---------- ЗАГРУЗКА ИЗ LPTRACKER API ----------
+        const LPT_STORAGE = { token: 'lpt_token', projectId: 'lpt_project_id' };
+        const LPT_DISPOSITION = { ANSWER: 'Принято', NOANSWER: 'Пропущено', BUSY: 'Занято', CANCEL: 'Отменено', FAILED: 'Ошибка' };
+
+        function lptMapCall(c) {
+            const incoming = c.direction === 'from';
+            const employee = (c.user_text && c.user_text !== '---') ? c.user_text : '';
+            const client = c.client_text || c.client_title || '';
+            return {
+                'Время звонка': `${c.date} ${c.time}`,
+                'Тип звонка': incoming ? 'Входящий' : 'Исходящий',
+                'Откуда': incoming ? client : employee,
+                'Куда': incoming ? employee : client,
+                'Статус': LPT_DISPOSITION[c.disposition] || c.disposition || '',
+                'Цена': c.callcost != null ? String(c.callcost) : '0',
+                'Длительность разговора в секундах': c.talking_time != null ? String(c.talking_time) : '0',
+                '_linkedid': c.linkedid || ''
+            };
+        }
+
+        function lptDateToApi(isoDate) {
+            const [y, m, d] = isoDate.split('-');
+            return `${d}/${m}/${y}`;
+        }
+
+        async function lptFetchPage(token, projectId, fromApi, toApi, page) {
+            const filter = `date[0]=${fromApi}&date[1]=${toApi}&date[2]=NaN&date_configuration=1`;
+            const url = `https://my.lptracker.ru/rest/phones/calls?filter=${encodeURIComponent(filter)}&page=${page}&amount=200&project_id=${projectId}`;
+            const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+            if (!res.ok) throw new Error(`HTTP ${res.status} (${res.statusText || 'ошибка'}). Проверьте токен и project_id.`);
+            const json = await res.json();
+            if (json.status !== 1) throw new Error('API вернул status=' + json.status);
+            return json.result;
+        }
+
+        async function lptLoadAll() {
+            const lptStatus = document.getElementById('lptStatus');
+            const btn = document.getElementById('lptFetchBtn');
+            const token = (document.getElementById('lptToken').value || '').trim();
+            const projectId = (document.getElementById('lptProjectId').value || '').trim();
+            const fromIso = document.getElementById('lptDateFrom').value;
+            const toIso = document.getElementById('lptDateTo').value;
+            if (!token) return showToast('Введите токен');
+            if (!projectId) return showToast('Укажите project_id');
+            if (!fromIso || !toIso) return showToast('Укажите даты');
+            localStorage.setItem(LPT_STORAGE.token, token);
+            localStorage.setItem(LPT_STORAGE.projectId, projectId);
+
+            btn.disabled = true;
+            const fromApi = lptDateToApi(fromIso);
+            const toApi = lptDateToApi(toIso);
+            try {
+                lptStatus.textContent = 'Запрашиваю первую страницу...';
+                const first = await lptFetchPage(token, projectId, fromApi, toApi, 1);
+                const totalPages = (first.pages && first.pages.count) || 1;
+                const totalRecords = (first.pages && first.pages.records_total) || first.data.length;
+                let all = first.data.slice();
+                for (let p = 2; p <= totalPages; p++) {
+                    lptStatus.textContent = `Загружаю страницу ${p} из ${totalPages} (всего записей: ${totalRecords})...`;
+                    const r = await lptFetchPage(token, projectId, fromApi, toApi, p);
+                    all = all.concat(r.data);
+                }
+                lptStatus.textContent = `Получено ${all.length} записей. Обрабатываю...`;
+
+                const seen = new Set();
+                [...legalData, ...individualData, ...otherData].forEach(r => { if (r._linkedid) seen.add(r._linkedid); });
+                const fresh = all.map(lptMapCall).filter(r => !r._linkedid || !seen.has(r._linkedid));
+                const skipped = all.length - fresh.length;
+
+                const { legal, individual, other } = processRawData(fresh);
+                legalData = [...legalData, ...legal];
+                individualData = [...individualData, ...individual];
+                otherData = [...otherData, ...other];
+                saveAll();
+                switchView();
+                lptStatus.textContent = `Готово. Добавлено: Юр. ${legal.length}, Физ. ${individual.length}, Прочие ${other.length}. Пропущено дубликатов: ${skipped}.`;
+                showToast(`Загружено ${fresh.length} новых звонков`);
+            } catch (e) {
+                lptStatus.textContent = '❌ ' + e.message;
+                showToast('Ошибка загрузки');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // ---------- АВТОПРОВЕРКА И УВЕДОМЛЕНИЯ ----------
+        const LPT_AUTOCHECK_INTERVAL_MS = 5 * 60 * 1000;
+        const LPT_ALERT_COOLDOWN_MS = 60 * 60 * 1000;
+        const LPT_AUTOCHECK_STORAGE = {
+            enabled: 'lpt_autocheck_enabled',
+            threshold: 'lpt_autocheck_threshold',
+            minCalls: 'lpt_autocheck_min_calls',
+            lastAlerts: 'lpt_autocheck_last_alerts'
+        };
+        let lptAutocheckTimer = null;
+        let lptLastAlerts = {};
+
+        function lptIsBusyZero(call) {
+            return call.disposition === 'BUSY' && (!call.talking_time || parseInt(call.talking_time) === 0);
+        }
+
+        function lptIsRealEmployee(name) {
+            if (!name) return false;
+            const t = String(name).trim();
+            if (!t || t === '---') return false;
+            if (/^\+?\d{5,}$/.test(t)) return false;
+            if (/^группа/i.test(t)) return false;
+            return true;
+        }
+
+        function lptAnalyzeBusyProblems(calls, threshold, minCalls) {
+            const byEmp = {};
+            calls.forEach(c => {
+                const name = c.user_text;
+                if (!lptIsRealEmployee(name)) return;
+                if (!byEmp[name]) byEmp[name] = { total: 0, busy0: 0 };
+                byEmp[name].total++;
+                if (lptIsBusyZero(c)) byEmp[name].busy0++;
+            });
+            const all = Object.entries(byEmp).map(([emp, s]) => ({
+                employee: emp, busy0: s.busy0, total: s.total, ratio: (s.busy0 / s.total) * 100
+            }));
+            console.log('[LPT autocheck] разбивка по сотрудникам за последний час:', all);
+            const alerts = all.filter(a => a.total >= minCalls && a.ratio > threshold)
+                .map(a => ({ ...a, ratio: a.ratio.toFixed(1) }));
+            return alerts;
+        }
+
+        function lptNotify(title, body) {
+            if (!('Notification' in window) || Notification.permission !== 'granted') return;
+            try { new Notification(title, { body, requireInteraction: true, tag: 'lpt-' + title }); } catch (e) {}
+        }
+
+        async function lptPoll() {
+            const token = localStorage.getItem(LPT_STORAGE.token);
+            const projectId = localStorage.getItem(LPT_STORAGE.projectId);
+            const statusEl = document.getElementById('lptAutocheckStatus');
+            if (!token || !projectId) { statusEl.textContent = '❌ Нет токена или project_id'; return; }
+            const threshold = parseFloat(localStorage.getItem(LPT_AUTOCHECK_STORAGE.threshold) || '10');
+            const minCalls = parseInt(localStorage.getItem(LPT_AUTOCHECK_STORAGE.minCalls) || '5');
+            const now = new Date();
+            const todayApi = `${String(now.getDate()).padStart(2,'0')}/${String(now.getMonth()+1).padStart(2,'0')}/${now.getFullYear()}`;
+            const timeStr = now.toLocaleTimeString('ru-RU');
+            try {
+                statusEl.textContent = `🔄 ${timeStr}: проверяю...`;
+                const result = await lptFetchPage(token, projectId, todayApi, todayApi, 1);
+                const cutoff = Math.floor(Date.now() / 1000) - 3600;
+                const lastHour = result.data.filter(c => parseInt(c.time_src) >= cutoff);
+                const alerts = lptAnalyzeBusyProblems(lastHour, threshold, minCalls);
+                const nowMs = Date.now();
+                let sent = 0;
+                alerts.forEach(a => {
+                    const last = lptLastAlerts[a.employee] || 0;
+                    if (nowMs - last < LPT_ALERT_COOLDOWN_MS) return;
+                    lptLastAlerts[a.employee] = nowMs;
+                    sent++;
+                    lptNotify(`⚠️ Проблема с дозвонами: ${a.employee}`,
+                        `${a.busy0} из ${a.total} звонков (${a.ratio}%) — занято 0 сек за последний час.`);
+                });
+                localStorage.setItem(LPT_AUTOCHECK_STORAGE.lastAlerts, JSON.stringify(lptLastAlerts));
+                const problemList = alerts.length
+                    ? ' → ' + alerts.map(a => `${a.employee} (${a.busy0}/${a.total}, ${a.ratio}%)`).join('; ')
+                    : '';
+                statusEl.textContent = `✓ ${timeStr}: за час ${lastHour.length} зв., проблемных: ${alerts.length}, уведомлений: ${sent}${problemList}`;
+                statusEl.style.color = alerts.length ? '#b91c1c' : '#64748b';
+            } catch (e) {
+                statusEl.textContent = `❌ ${timeStr}: ${e.message}`;
+                if (/40[13]/.test(e.message)) {
+                    lptStopAutoCheck();
+                    document.getElementById('lptAutocheckEnabled').checked = false;
+                    statusEl.textContent += ' — автопроверка выключена, обновите токен';
+                }
+            }
+        }
+
+        async function lptStartAutoCheck() {
+            if ('Notification' in window && Notification.permission === 'default') {
+                const perm = await Notification.requestPermission();
+                if (perm !== 'granted') showToast('Уведомления не разрешены — будет только статус в приложении');
+            }
+            lptStopAutoCheck();
+            lptPoll();
+            lptAutocheckTimer = setInterval(lptPoll, LPT_AUTOCHECK_INTERVAL_MS);
+            localStorage.setItem(LPT_AUTOCHECK_STORAGE.enabled, '1');
+        }
+
+        function lptStopAutoCheck() {
+            if (lptAutocheckTimer) { clearInterval(lptAutocheckTimer); lptAutocheckTimer = null; }
+            localStorage.setItem(LPT_AUTOCHECK_STORAGE.enabled, '0');
+        }
+
+        function lptBuildDailyReport() {
+            const all = [...legalData, ...individualData, ...otherData];
+            const now = new Date();
+            const dd = String(now.getDate()).padStart(2, '0');
+            const mm = String(now.getMonth() + 1).padStart(2, '0');
+            const yyyy = now.getFullYear();
+            const todayStr = `${dd}.${mm}.${yyyy}`;
+            const today = all.filter(r => (r['Время звонка'] || '').startsWith(todayStr));
+            const total = today.length;
+            const busy = today.filter(r => (r['Статус'] || '').toLowerCase().includes('занято')).length;
+            const busy0 = today.filter(r => {
+                const s = (r['Статус'] || '').toLowerCase();
+                const d = parseInt(r['Длительность разговора в секундах']);
+                return s.includes('занято') && (!d || d === 0);
+            }).length;
+            const pct = (n) => total ? ((n / total) * 100).toFixed(1) : '0.0';
+            return {
+                text: `Всего: ${total}, Занято: ${busy}, Занято ноль секунд: ${busy0}, процент занято - ${pct(busy)}%, занято ноль секунд - ${pct(busy0)}%`,
+                total
+            };
+        }
+
+        function lptCopyDailyReport() {
+            const r = lptBuildDailyReport();
+            if (r.total === 0) {
+                showToast('Нет данных за сегодня — нажмите «⬇️ Загрузить»');
+                return;
+            }
+            const fallback = () => prompt('Скопируйте отчёт (Ctrl+A → Ctrl+C):', r.text);
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(r.text).then(() => showToast('Отчёт скопирован: ' + r.text.slice(0, 40) + '...')).catch(fallback);
+            } else {
+                fallback();
+            }
+        }
+
+        function lptInit() {
+            const tokenInput = document.getElementById('lptToken');
+            const projectInput = document.getElementById('lptProjectId');
+            const dateFrom = document.getElementById('lptDateFrom');
+            const dateTo = document.getElementById('lptDateTo');
+            tokenInput.value = localStorage.getItem(LPT_STORAGE.token) || '';
+            projectInput.value = localStorage.getItem(LPT_STORAGE.projectId) || '40374';
+            const today = new Date().toISOString().slice(0, 10);
+            dateFrom.value = today;
+            dateTo.value = today;
+            document.getElementById('lptFetchBtn').addEventListener('click', lptLoadAll);
+            document.getElementById('lptCopyReportBtn').addEventListener('click', lptCopyDailyReport);
+            document.getElementById('lptHowToToken').addEventListener('click', (e) => {
+                e.preventDefault();
+                alert(
+                    'Как получить токен:\n\n' +
+                    '1. Откройте https://my.lptracker.ru и войдите в аккаунт.\n' +
+                    '2. Нажмите F12 → вкладка «Консоль».\n' +
+                    '3. Вставьте строку ниже и нажмите Enter:\n\n' +
+                    "    prompt('Токен (Ctrl+A → Ctrl+C):', document.cookie.match(/bearer_token=([^;]+)/)?.[1])\n\n" +
+                    '4. В появившемся окне выделите токен и скопируйте. Вставьте в поле «Bearer-токен».\n\n' +
+                    'Токен действует ~7 дней. После — повторите процедуру.'
+                );
+            });
+
+            // Автопроверка
+            const enabledCb = document.getElementById('lptAutocheckEnabled');
+            const thresholdInp = document.getElementById('lptAutocheckThreshold');
+            const minCallsInp = document.getElementById('lptAutocheckMinCalls');
+            thresholdInp.value = localStorage.getItem(LPT_AUTOCHECK_STORAGE.threshold) || '10';
+            minCallsInp.value = localStorage.getItem(LPT_AUTOCHECK_STORAGE.minCalls) || '5';
+            try { lptLastAlerts = JSON.parse(localStorage.getItem(LPT_AUTOCHECK_STORAGE.lastAlerts) || '{}'); } catch (e) { lptLastAlerts = {}; }
+            thresholdInp.addEventListener('change', () => localStorage.setItem(LPT_AUTOCHECK_STORAGE.threshold, thresholdInp.value));
+            minCallsInp.addEventListener('change', () => localStorage.setItem(LPT_AUTOCHECK_STORAGE.minCalls, minCallsInp.value));
+            enabledCb.addEventListener('change', () => { if (enabledCb.checked) lptStartAutoCheck(); else lptStopAutoCheck(); });
+            document.getElementById('lptCheckNowBtn').addEventListener('click', lptPoll);
+            if (localStorage.getItem(LPT_AUTOCHECK_STORAGE.enabled) === '1') {
+                enabledCb.checked = true;
+                lptStartAutoCheck();
+            }
+        }
+
+        // ---------- НАШИ ТЕЛЕФОНЫ (LPTracker: статические + динамические) ----------
+        const PHONES_STORAGE = 'lpt_phones_v1';
+        let ourPhones = { static: [], dynamic: [], fetchedAt: null };
+
+        function loadPhonesFromStorage() {
+            try {
+                const raw = localStorage.getItem(PHONES_STORAGE);
+                if (raw) ourPhones = JSON.parse(raw);
+            } catch (e) { ourPhones = { static: [], dynamic: [], fetchedAt: null }; }
+        }
+
+        function savePhonesToStorage() {
+            localStorage.setItem(PHONES_STORAGE, JSON.stringify(ourPhones));
+        }
+
+        // Нормализует элемент LPT (offline/online phones) в плоский объект.
+        function normalizePhoneItem(item) {
+            if (!item || typeof item !== 'object') return null;
+            const number = item.sipnumber || item.real_sipnumber || item.sipid || '';
+            // Имя источника: для динамических — ct_source_name, для статических — platform.
+            const name = item.ct_source_name || item.platform || '';
+            return {
+                id: item.id != null ? String(item.id) : '',
+                number: String(number),
+                name: String(name),
+                campaign: String(item.ct_campaign_name || ''),
+                siteId: item.site_id != null ? String(item.site_id) : '',
+                tariffPrice: item.tariff_price || 0,
+                inUse: !!item.in_use,
+                type: 'static'
+            };
+        }
+
+        // Достаёт массив телефонов из произвольной структуры ответа.
+        function extractPhonesArray(json) {
+            if (!json) return [];
+            const candidates = [
+                json.result?.data,
+                json.result,
+                json.data,
+                json.phones,
+                json.numbers,
+                json
+            ];
+            for (const c of candidates) {
+                if (Array.isArray(c) && c.length && typeof c[0] === 'object') return c;
+            }
+            // Возможно объект с двумя ключами: static / dynamic
+            if (json.result && typeof json.result === 'object') {
+                const r = json.result;
+                if (Array.isArray(r.static) || Array.isArray(r.dynamic)) {
+                    return [...(r.static || []).map(x => ({ ...x, type: 'static' })),
+                            ...(r.dynamic || []).map(x => ({ ...x, type: 'dynamic' }))];
+                }
+            }
+            return [];
+        }
+
+        async function lptFetchPhonesByType(token, projectId, phoneType) {
+            // phoneType: 'offline' (статические) или 'online' (динамические)
+            const all = [];
+            let page = 1, totalPages = 1, safetyCap = 50;
+            do {
+                const url = `https://my.lptracker.ru/rest/phones?project_id=${projectId}&type=${phoneType}&page=${page}&amount=100`;
+                const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+                if (!res.ok) throw new Error(`HTTP ${res.status} @ ${url}`);
+                const json = await res.json();
+                console.log(`[LPT phones ${phoneType}] page ${page} raw:`, json);
+
+                // Толерантно достаём массив записей из любого разумного места
+                let data = null;
+                if (Array.isArray(json)) data = json;
+                else if (Array.isArray(json.result)) data = json.result;
+                else if (Array.isArray(json.result?.data)) data = json.result.data;
+                else if (Array.isArray(json.data)) data = json.data;
+                else if (Array.isArray(json.phones)) data = json.phones;
+                else if (Array.isArray(json.numbers)) data = json.numbers;
+                else if (Array.isArray(json.items)) data = json.items;
+                else {
+                    // Может быть объект с группами (например, по сайтам/проектам — как на скриншоте)
+                    if (typeof json === 'object' && json !== null) {
+                        const nestedArrays = Object.values(json).filter(v => Array.isArray(v));
+                        if (nestedArrays.length === 1) data = nestedArrays[0];
+                        else if (typeof json.result === 'object' && json.result !== null) {
+                            const r = json.result;
+                            const nested = Object.values(r).filter(v => Array.isArray(v));
+                            if (nested.length) data = nested.flat();
+                        }
+                    }
+                }
+
+                if (!Array.isArray(data)) {
+                    console.warn(`[LPT phones ${phoneType}] не нашёл массив в ответе`, json);
+                    break;
+                }
+
+                if (page === 1 && data.length > 0) {
+                    console.log(`[LPT phones ${phoneType}] ПЕРВАЯ ЗАПИСЬ (поля):`, Object.keys(data[0]));
+                    console.log(`[LPT phones ${phoneType}] ПЕРВАЯ ЗАПИСЬ (значения):`, JSON.stringify(data[0], null, 2));
+                }
+
+                all.push(...data);
+                totalPages = json.result?.pages?.count || json.pages?.count || (data.length < 100 ? page : page + 1);
+                page++;
+                if (page > safetyCap) break;
+            } while (page <= totalPages);
+            return all;
+        }
+
+        async function lptFetchPhones() {
+            const token = (document.getElementById('lptToken').value || localStorage.getItem(LPT_STORAGE.token) || '').trim();
+            const projectId = (document.getElementById('lptProjectId').value || localStorage.getItem(LPT_STORAGE.projectId) || '').trim();
+            const statusEl = document.getElementById('phonesStatus');
+            const btn = document.getElementById('phonesFetchBtn');
+            if (!token) return showToast('Введите токен в блоке LPTracker');
+            if (!projectId) return showToast('Укажите project_id в блоке LPTracker');
+
+            btn.disabled = true;
+            statusEl.textContent = '🔄 Загружаю статические номера…';
+            statusEl.style.color = '#475569';
+
+            try {
+                const staticRaw = await lptFetchPhonesByType(token, projectId, 'offline');
+                statusEl.textContent = `🔄 Загружено статических: ${staticRaw.length}. Загружаю динамические…`;
+                const dynamicRaw = await lptFetchPhonesByType(token, projectId, 'online');
+
+                const staticList = staticRaw.map(normalizePhoneItem).filter(Boolean).map(p => ({ ...p, type: 'static' }));
+                const dynamicList = dynamicRaw.map(normalizePhoneItem).filter(Boolean).map(p => ({ ...p, type: 'dynamic' }));
+
+                ourPhones = {
+                    static: staticList,
+                    dynamic: dynamicList,
+                    fetchedAt: new Date().toISOString()
+                };
+                savePhonesToStorage();
+                renderPhones();
+                const total = staticList.length + dynamicList.length;
+                statusEl.style.color = '#065f46';
+                statusEl.textContent = `✓ Получено номеров: ${total} (статических: ${staticList.length}, динамических: ${dynamicList.length}).`;
+                showToast(`Загружено ${total} номеров`);
+            } catch (e) {
+                console.error('[LPT phones]', e);
+                statusEl.style.color = '#b91c1c';
+                statusEl.textContent = '❌ Ошибка: ' + e.message;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function renderPhones() {
+            const staticBody = document.querySelector('#phonesStaticTable tbody');
+            const dynamicBody = document.querySelector('#phonesDynamicTable tbody');
+            const staticCount = document.getElementById('phonesStaticCount');
+            const dynamicCount = document.getElementById('phonesDynamicCount');
+            const kpi = document.getElementById('phonesKpiContainer');
+
+            const numCell = (n) => {
+                if (!n) return '<td style="color:#94a3b8;">—</td>';
+                const safe = String(n).replace(/'/g, "\\'");
+                const safeAttr = String(n).replace(/"/g, '&quot;');
+                const icons = isPhoneValue(n)
+                    ? ` <a href="${yandexSpamUrl(n)}" target="_blank" rel="noopener" class="spam-icon yandex" title="Яндекс: ${safeAttr}">Я</a>` +
+                      ` <a href="${tbankSpamUrl(n)}" target="_blank" rel="noopener" class="spam-icon tbank" title="ТБанк: ${safeAttr}">Т</a>`
+                    : '';
+                return `<td class="phone-cell"><span style="font-weight:600; cursor:pointer;" onclick="copyValue('${safe}')" title="Скопировать">${n}</span>${icons}</td>`;
+            };
+            const spamBadge = s => {
+                if (s === 'clean') return '<span style="color:#10b981; font-weight:600;">✅ чистый</span>';
+                if (s === 'spam') return '<span style="background:#ef4444; color:white; padding:3px 10px; border-radius:6px; font-weight:700; letter-spacing:0.5px;">🚫 СПАМ</span>';
+                if (s === 'info') return '<span style="color:#f59e0b;">ℹ️ в базе</span>';
+                if (s === 'in_db') return '<span style="color:#f59e0b;">ℹ️ в базе</span>';
+                if (s === 'checking') return '<span style="color:#0ea5e9;">🔄 …</span>';
+                if (s === 'error') return '<span style="color:#94a3b8;">❌ ошибка</span>';
+                return '<span style="color:#cbd5e1;">—</span>';
+            };
+            const staticRow = p => `<tr>
+                ${numCell(p.number)}
+                <td>${p.name || '—'}</td>
+                <td style="color:#64748b;">${p.siteId || '—'}</td>
+                <td>${spamBadge(p.spamStatus)}</td>
+                <td style="color:#94a3b8; font-size:12px;">${p.id || '—'}</td>
+            </tr>`;
+            const dynamicRow = p => `<tr>
+                ${numCell(p.number)}
+                <td>${p.name || '—'}</td>
+                <td>${p.campaign || '—'}</td>
+                <td style="color:#64748b;">${p.siteId || '—'}</td>
+                <td>${spamBadge(p.spamStatus)}</td>
+                <td style="color:#94a3b8; font-size:12px;">${p.id || '—'}</td>
+            </tr>`;
+
+            staticBody.innerHTML = ourPhones.static.length
+                ? ourPhones.static.map(staticRow).join('')
+                : '<tr><td colspan="5" style="color:#94a3b8; text-align:center; padding:20px;">Нет данных — нажмите «Загрузить»</td></tr>';
+            dynamicBody.innerHTML = ourPhones.dynamic.length
+                ? ourPhones.dynamic.map(dynamicRow).join('')
+                : '<tr><td colspan="6" style="color:#94a3b8; text-align:center; padding:20px;">Нет данных — нажмите «Загрузить»</td></tr>';
+
+            staticCount.textContent = `(${ourPhones.static.length})`;
+            dynamicCount.textContent = `(${ourPhones.dynamic.length})`;
+
+            const total = ourPhones.static.length + ourPhones.dynamic.length;
+            const fetched = ourPhones.fetchedAt ? new Date(ourPhones.fetchedAt).toLocaleString('ru-RU') : '—';
+            kpi.innerHTML = [
+                { l: 'Всего номеров', v: total, c: '#3b82f6' },
+                { l: 'Статические', v: ourPhones.static.length, c: '#0ea5e9' },
+                { l: 'Динамические', v: ourPhones.dynamic.length, c: '#a855f7' },
+                { l: 'Обновлено', v: fetched, c: '#64748b' }
+            ].map(k => `<div class="kpi-item" style="border-left-color:${k.c};"><div class="kpi-label">${k.l}</div><div class="kpi-value" style="font-size:${k.l==='Обновлено'?'16px':'32px'};">${k.v}</div></div>`).join('');
+        }
+
+        // ---------- ИСХОДЯЩИЕ НОМЕРА СОТРУДНИКОВ (LPT scenario) ----------
+        const CALLER_SCHEME_STORAGE = 'lpt_caller_scheme_v1';
+        let callerScheme = null;
+
+        function loadCallerSchemeFromStorage() {
+            try { callerScheme = JSON.parse(localStorage.getItem(CALLER_SCHEME_STORAGE) || 'null'); }
+            catch (e) { callerScheme = null; }
+        }
+        function saveCallerSchemeToStorage() {
+            localStorage.setItem(CALLER_SCHEME_STORAGE, JSON.stringify(callerScheme));
+        }
+
+        async function lptFetchCallerScheme() {
+            const token = (document.getElementById('lptToken').value || localStorage.getItem(LPT_STORAGE.token) || '').trim();
+            const projectId = (document.getElementById('lptProjectId').value || localStorage.getItem(LPT_STORAGE.projectId) || '').trim();
+            const statusEl = document.getElementById('callerSchemeStatus');
+            const btn = document.getElementById('callerSchemeFetchBtn');
+            if (!token || !projectId) return showToast('Введите токен и project_id');
+
+            btn.disabled = true;
+            statusEl.style.color = '#475569';
+            statusEl.textContent = '🔄 Загружаю сценарий и опции…';
+
+            const scenarioUrl = `https://my.lptracker.ru/rest/telephony2/scenario?project_id=${projectId}`;
+            const staffUrl = `https://my.lptracker.ru/rest/staff?project=true&project_id=${projectId}`;
+
+            const fetchJson = async (url, method = 'GET') => {
+                const res = await fetch(url, {
+                    method,
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status} @ ${url}`);
+                return res.json();
+            };
+
+            try {
+                // scenario: result.client_aon (общий номер) + result.employee_aon ({staff_id: телефон})
+                // staff: список сотрудников с id и именами
+                const [scenario, staff] = await Promise.all([
+                    fetchJson(scenarioUrl, 'GET').catch(e => { console.warn('scenario GET failed, пробую POST', e); return fetchJson(scenarioUrl, 'POST').catch(() => null); }),
+                    fetchJson(staffUrl, 'GET').catch(e => { console.warn('staff GET failed, пробую POST', e); return fetchJson(staffUrl, 'POST').catch(() => null); })
+                ]);
+                console.log('[LPT staff] sample:', staff);
+                const options = staff; // переиспользуем поле options для имён сотрудников
+
+                console.log('[LPT scenario] full', scenario);
+                console.log('[LPT callerid_options] full', options);
+
+                // Логируем образец, чтобы видеть имена полей
+                const sd = scenario?.result?.data || scenario?.result || scenario?.data || scenario;
+                if (sd && typeof sd === 'object') {
+                    const keys = Object.keys(sd);
+                    console.log('[LPT scenario] ключи верхнего уровня:', keys);
+                    keys.slice(0, 3).forEach(k => console.log(`[LPT scenario] ${k}:`, sd[k]));
+                }
+
+                callerScheme = { scenario, options, fetchedAt: new Date().toISOString() };
+                saveCallerSchemeToStorage();
+                renderCallerScheme();
+                statusEl.style.color = '#065f46';
+                statusEl.textContent = '✓ Загружено. См. таблицу ниже. (Если поля распознаны плохо — откройте F12→Console и пришлите образец.)';
+            } catch (e) {
+                console.error('[LPT scheme]', e);
+                statusEl.style.color = '#b91c1c';
+                statusEl.textContent = '❌ ' + e.message;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // Общая функция — собирает массив { staffId, name, phone, isDefault } из callerScheme.
+        // Используется и на вкладке «Телефоны», и в Аналитике LPT.
+        function getCallerSchemeEntries() {
+            if (!callerScheme) return { defaultNumber: '', entries: [], nameById: {} };
+            const scResult = callerScheme.scenario?.result || {};
+            const empAon = scResult.employee_aon || {};
+            const projectDefault = scResult.client_aon || '';
+            const staffData = callerScheme.options;
+            const nameById = {};
+            const tryName = (s) => {
+                if (!s || typeof s !== 'object' || Array.isArray(s)) return false;
+                const id = s.id ?? s.user_id ?? s.staff_id ?? s.employee_id;
+                if (id == null) return false;
+                const composed = [s.last_name, s.first_name, s.middle_name].filter(Boolean).join(' ').trim();
+                const nm = s.name || s.fullname || s.full_name || s.title || composed || s.display_name || s.login || s.email;
+                if (nm) { nameById[String(id)] = String(nm); return true; }
+                return false;
+            };
+            const walk = (node, d = 0) => {
+                if (d > 6 || !node) return;
+                if (Array.isArray(node)) { node.forEach(x => { if (!tryName(x)) walk(x, d + 1); }); return; }
+                if (typeof node === 'object') { if (tryName(node)) return; Object.values(node).forEach(v => walk(v, d + 1)); }
+            };
+            walk(staffData);
+            const entries = Object.entries(empAon).map(([staffId, phone]) => {
+                const hasName = !!nameById[String(staffId)];
+                const name = hasName ? nameById[String(staffId)] : `staff #${staffId}`;
+                const isDefault = String(phone).trim() === String(projectDefault).trim();
+                return { staffId: String(staffId), name, phone, isDefault, hasName };
+            });
+            entries.sort((a, b) => (a.isDefault - b.isDefault) || a.name.localeCompare(b.name, 'ru'));
+            return { defaultNumber: projectDefault, entries, nameById };
+        }
+
+        function renderCallerSchemeTableHtml(sourcesByPhone = null) {
+            const { defaultNumber, entries } = getCallerSchemeEntries();
+            const showSourceCol = !!sourcesByPhone;
+            const sourceTh = showSourceCol ? '<th>Источник</th>' : '';
+            const head = `<thead><tr><th>Отображаемый номер</th>${sourceTh}<th>Тип</th></tr></thead>`;
+            // Сортируем по номеру (для удобного поиска)
+            const sorted = [...entries].sort((a, b) => (a.isDefault - b.isDefault) || String(a.phone).localeCompare(String(b.phone), 'ru'));
+            const colCount = showSourceCol ? 3 : 2;
+            const body = sorted.length
+                ? sorted.map(r => {
+                    let sourceTd = '';
+                    if (showSourceCol) {
+                        const key = String(r.phone).trim();
+                        const list = sourcesByPhone.get(key) || [];
+                        sourceTd = list.length
+                            ? `<td style="color:#0369a1;">${list.join('<br>')}</td>`
+                            : '<td style="color:#cbd5e1;">—</td>';
+                    }
+                    return `<tr>
+                        <td style="font-weight:600;">${r.phone}</td>
+                        ${sourceTd}
+                        <td>${r.isDefault
+                            ? '<span style="color:#64748b;">Совпадает с общим</span>'
+                            : '<span style="background:#dcfce7; color:#166534; padding:2px 8px; border-radius:4px; font-weight:600;">Закреплён</span>'}</td>
+                    </tr>`;
+                }).join('')
+                : `<tr><td colspan="${colCount}" style="color:#94a3b8; text-align:center; padding:20px;">Нет данных — нажмите «Загрузить сценарий» на вкладке «📞 Телефоны»</td></tr>`;
+            return { defaultNumber, html: `<table>${head}<tbody>${body}</tbody></table>`, count: entries.length };
+        }
+
+        function renderCallerScheme() {
+            const tbody = document.querySelector('#callerSchemeTable tbody');
+            const count = document.getElementById('callerSchemeCount');
+            const projDefaultEl = document.getElementById('callerSchemeProjectDefault');
+            if (!callerScheme) {
+                tbody.innerHTML = '<tr><td colspan="3" style="color:#94a3b8; text-align:center; padding:20px;">Нет данных — нажмите «Загрузить сценарий»</td></tr>';
+                count.textContent = '';
+                projDefaultEl.textContent = '';
+                return;
+            }
+
+            const sc = callerScheme.scenario;
+            const staff = callerScheme.options; // переименовали — теперь это staff list
+
+            // Карта staff_id → имя сотрудника. Структура staff бывает разной — ищем рекурсивно.
+            const nameById = {};
+            const tryAddStaffItem = (s) => {
+                if (!s || typeof s !== 'object' || Array.isArray(s)) return false;
+                const id = s.id ?? s.user_id ?? s.staff_id ?? s.employee_id;
+                if (id == null) return false;
+                const composed = [s.last_name, s.first_name, s.middle_name].filter(Boolean).join(' ').trim();
+                const name = s.name || s.fullname || s.full_name || s.title || composed || s.display_name || s.login || s.email;
+                if (name) { nameById[String(id)] = String(name); return true; }
+                return false;
+            };
+            const walkForStaff = (node, depth = 0) => {
+                if (depth > 6 || !node) return;
+                if (Array.isArray(node)) {
+                    let foundAny = false;
+                    node.forEach(item => { if (tryAddStaffItem(item)) foundAny = true; else walkForStaff(item, depth + 1); });
+                    return foundAny;
+                }
+                if (typeof node === 'object') {
+                    // Сначала пробуем разобрать сам узел как сотрудника
+                    if (tryAddStaffItem(node)) return true;
+                    // Иначе обходим вложенности
+                    Object.values(node).forEach(v => walkForStaff(v, depth + 1));
+                }
+            };
+            walkForStaff(staff);
+            console.log('[LPT staff] распознано имён:', Object.keys(nameById).length, 'образец:', Object.entries(nameById).slice(0, 3));
+
+            // scenario.result.client_aon — общий номер проекта
+            // scenario.result.employee_aon — { staff_id: телефон }
+            const scResult = sc?.result || sc;
+            const projectDefaultNumber = scResult?.client_aon || '';
+            const empAon = scResult?.employee_aon || {};
+
+            if (projectDefaultNumber) {
+                projDefaultEl.innerHTML = `<strong>📞 Общий отображаемый номер проекта:</strong> <span style="font-weight:600;">${projectDefaultNumber}</span>`;
+            } else {
+                projDefaultEl.textContent = '';
+            }
+
+            const empEntries = Object.entries(empAon);
+            if (!empEntries.length) {
+                tbody.innerHTML = '<tr><td colspan="2" style="color:#94a3b8; text-align:center; padding:20px;">Не найдено закреплений в scenario.result.employee_aon</td></tr>';
+                count.textContent = '';
+                return;
+            }
+
+            const rows = empEntries.map(([staffId, phone]) => {
+                const isDefault = String(phone).trim() === String(projectDefaultNumber).trim();
+                return { staffId, phone, isDefault };
+            });
+
+            // Сортируем: сначала закреплённые с уникальным номером, потом «такой же как общий»
+            rows.sort((a, b) => (a.isDefault - b.isDefault) || a.phone.localeCompare(b.phone, 'ru'));
+            count.textContent = `(${rows.length})`;
+
+            tbody.innerHTML = rows.map(r => `<tr>
+                <td style="font-weight:600;">${r.phone}</td>
+                <td>${r.isDefault
+                    ? '<span style="color:#64748b;">Совпадает с общим</span>'
+                    : '<span style="background:#dcfce7; color:#166534; padding:2px 8px; border-radius:4px; font-weight:600;">Закреплён</span>'}</td>
+            </tr>`).join('');
+        }
+
+        // ---------- LPT STATS (аналитика как в #statistic) ----------
+        const LPSTATS_STORAGE = 'lpt_stats_v1';
+        let lpStatsCache = null;
+
+        function loadLpStatsFromStorage() {
+            try { lpStatsCache = JSON.parse(localStorage.getItem(LPSTATS_STORAGE) || 'null'); }
+            catch (e) { lpStatsCache = null; }
+        }
+        function saveLpStatsToStorage() {
+            localStorage.setItem(LPSTATS_STORAGE, JSON.stringify(lpStatsCache));
+        }
+
+        async function lptFetchStats() {
+            const token = (document.getElementById('lptToken').value || localStorage.getItem(LPT_STORAGE.token) || '').trim();
+            const projectId = (document.getElementById('lptProjectId').value || localStorage.getItem(LPT_STORAGE.projectId) || '').trim();
+            const fromIso = document.getElementById('lpStatsFrom').value;
+            const toIso = document.getElementById('lpStatsTo').value;
+            const statusEl = document.getElementById('lpStatsStatus');
+            const btn = document.getElementById('lpStatsFetchBtn');
+
+            if (!token) return showToast('Введите токен в блоке LPTracker');
+            if (!projectId) return showToast('Укажите project_id');
+            if (!fromIso || !toIso) return showToast('Укажите даты');
+
+            btn.disabled = true;
+            statusEl.style.color = '#475569';
+            statusEl.textContent = '🔄 Загружаю статистику…';
+
+            // Формат фильтра LPT (взят из реального запроса страницы #statistic):
+            // {"date":{"0":"DD/MM/YYYY","1":"DD/MM/YYYY","2":0},"date_configuration":3}
+            const fromApi = lptDateToApi(fromIso);
+            const toApi = lptDateToApi(toIso);
+            const filterObj = {
+                date: { "0": fromApi, "1": toApi, "2": 0 },
+                date_configuration: 3
+            };
+            const filterEnc = encodeURIComponent(JSON.stringify(filterObj));
+
+            const tableUrl = `https://my.lptracker.ru/rest/stats/table_info?project_id=${projectId}&filter=${filterEnc}`;
+            const graphUrl = `https://my.lptracker.ru/rest/stats/table_info?project_id=${projectId}&filter=${filterEnc}&page=total_graph`;
+            const colsUrl  = `https://my.lptracker.ru/rest/system/columns/get/statistic?project_id=${projectId}`;
+
+            const fetchJson = async (url) => {
+                const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+                if (!res.ok) throw new Error(`HTTP ${res.status} @ ${url}`);
+                return res.json();
+            };
+
+            try {
+                statusEl.textContent = '🔄 Запрос колонок…';
+                const cols = await fetchJson(colsUrl).catch(e => { console.warn('cols failed', e); return null; });
+                statusEl.textContent = '🔄 Запрос таблицы…';
+                const table = await fetchJson(tableUrl);
+                statusEl.textContent = '🔄 Запрос графика…';
+                const graph = await fetchJson(graphUrl).catch(e => { console.warn('graph failed', e); return null; });
+
+                // Подгружаем подкатегории для каждой группы (mrp, nt, seo) параллельно
+                const groupCodes = Object.keys(table?.result?.data || {}).filter(k => k !== 'total');
+                statusEl.textContent = `🔄 Запрос подкатегорий (${groupCodes.length})…`;
+                const subPromises = groupCodes.map(code => {
+                    const subUrl = `https://my.lptracker.ru/rest/stats/table_info?project_id=${projectId}&filter=${filterEnc}&page=${code}`;
+                    return fetchJson(subUrl).then(r => [code, r]).catch(e => { console.warn(`sub ${code} failed`, e); return [code, null]; });
+                });
+                const subEntries = await Promise.all(subPromises);
+                const subgroups = Object.fromEntries(subEntries);
+
+                console.log('[LPT stats] columns', cols);
+                console.log('[LPT stats] table', table);
+                console.log('[LPT stats] graph', graph);
+                console.log('[LPT stats] subgroups', subgroups);
+
+                lpStatsCache = {
+                    json: { columns: cols, table, graph, subgroups },
+                    usedUrl: tableUrl,
+                    fromIso, toIso,
+                    fetchedAt: new Date().toISOString()
+                };
+                saveLpStatsToStorage();
+                renderLpStats();
+                statusEl.style.color = '#065f46';
+                const td = table?.result?.data;
+                let groupsCount = 0, subsTotal = 0;
+                if (td && typeof td === 'object') {
+                    groupsCount = Object.keys(td).filter(k => k !== 'total').length;
+                }
+                Object.values(subgroups).forEach(g => {
+                    const d = g?.result?.data;
+                    if (d && typeof d === 'object') subsTotal += Object.keys(d).filter(k => k !== 'total').length;
+                    else if (Array.isArray(d)) subsTotal += d.length;
+                });
+                const days = Array.isArray(graph?.result?.data) ? graph.result.data.length : 0;
+                statusEl.textContent = `✓ Загружено. Групп: ${groupsCount}, источников: ${subsTotal}, дней в графике: ${days}`;
+            } catch (e) {
+                console.error('[LPT stats]', e);
+                statusEl.style.color = '#b91c1c';
+                statusEl.textContent = '❌ ' + e.message;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // Русские названия колонок (поля LPT statistic) — как в морде LPT
+        const LP_FIELD_LABELS = {
+            name: 'Источник',
+            views: 'Просмотры', total_views: 'Просмотры',
+            visitors: 'Посетители', unique_visitors: 'Уник. посетители',
+            visits: 'Визиты', visits_price: 'Стоимость визита',
+            total_price: 'Затраты на лид/сделку', expenses_sum: 'Затраты на рекламу',
+            leads_count: 'Лидов всего',
+            leads_from_call: 'Лиды от звонков', leads_from_vk: 'Лиды из ВК',
+            leads_from_site: 'Лиды с сайта', leads_from_cb: 'Лиды от идент. посетителей',
+            leads_from_telegram: 'Лиды из Telegram', leads_from_whatsapp: 'Лиды из WhatsApp',
+            leads_from_mail: 'Лиды с почты', leads_from_manual: 'Лиды вручную',
+            leads_from_import: 'Лиды из импорта',
+            deals_count: 'Сделок', repeated_deals: 'Повторных сделок',
+            leads_conversion: 'Конв. лидов, %', deals_conversion: 'Конв. сделок, %',
+            leads_price: 'Цена лида', deals_price: 'Цена сделки',
+            receipts_sum: 'Поступления', profit: 'Прибыль',
+            roi: 'ROI, %', ltv: 'LTV'
+        };
+        const LP_MONEY_FIELDS = new Set(['expenses_sum','receipts_sum','profit','leads_price','deals_price','visits_price','total_price','ltv']);
+        const LP_PCT_FIELDS = new Set(['leads_conversion','deals_conversion','roi']);
+
+        const lpLabel = (f) => LP_FIELD_LABELS[f] || f;
+        const lpFormat = (v, field) => {
+            if (v == null) return '—';
+            if (typeof v !== 'number') return String(v);
+            if (LP_MONEY_FIELDS.has(field)) {
+                const s = Math.round(v).toLocaleString('ru-RU') + ' ₽';
+                return v < 0 ? `<span style="color:#ef4444; font-weight:600;">${s}</span>` : (v > 0 && field === 'profit' ? `<span style="color:#10b981; font-weight:600;">${s}</span>` : s);
+            }
+            if (LP_PCT_FIELDS.has(field)) return v + '%';
+            return Math.round(v).toLocaleString('ru-RU');
+        };
+
+        let lpStatsChart1 = null, lpStatsChart2 = null;
+
+        function renderLpStats() {
+            const kpi = document.getElementById('lpStatsKpi');
+            const tables = document.getElementById('lpStatsTablesGrid');
+            const raw = document.getElementById('lpStatsRaw');
+            if (!lpStatsCache) {
+                kpi.innerHTML = '';
+                tables.innerHTML = '<p style="color:#94a3b8; text-align:center; padding:30px;">Нажмите «Загрузить статистику», выбрав даты выше.</p>';
+                raw.textContent = '';
+                return;
+            }
+            const { columns, table, graph, subgroups } = lpStatsCache.json || {};
+            raw.textContent = JSON.stringify(lpStatsCache.json, null, 2);
+
+            const tableData = table?.result?.data || {};
+            const total = (tableData && tableData.total) || {};
+            const sources = Object.entries(tableData).filter(([k, v]) => k !== 'total' && v && typeof v === 'object');
+            const graphData = graph?.result?.data || [];
+            const fieldOrder = (columns?.data?.columns || []).map(c => c.field).filter(f => f && f !== 'name');
+
+            // Распаковываем под-источники для каждой группы:
+            // sub.result.data — это либо объект { name: {...} }, либо массив [{name, ...}, ...]
+            const extractSubRows = (sub) => {
+                const d = sub?.result?.data;
+                if (!d) return [];
+                if (Array.isArray(d)) return d.map(r => [r.name || r.code || r.title || r.id || '?', r]);
+                if (typeof d === 'object') return Object.entries(d).filter(([k, v]) => k !== 'total' && v && typeof v === 'object');
+                return [];
+            };
+
+            // === KPI ===
+            const kpiFields = ['leads_count', 'leads_from_call', 'deals_count', 'leads_conversion', 'expenses_sum', 'receipts_sum', 'profit', 'visits'];
+            const kpiColors = { leads_count: '#3b82f6', leads_from_call: '#0ea5e9', deals_count: '#10b981', leads_conversion: '#8b5cf6', expenses_sum: '#f59e0b', receipts_sum: '#06b6d4', profit: (total.profit < 0 ? '#ef4444' : '#10b981'), visits: '#64748b' };
+            kpi.innerHTML = kpiFields.map(f => `
+                <div class="kpi-item" style="border-left-color:${kpiColors[f] || '#3b82f6'};">
+                    <div class="kpi-label" style="font-size:12px;">${lpLabel(f)}</div>
+                    <div class="kpi-value" style="font-size:22px;">${lpFormat(total[f] || 0, f)}</div>
+                </div>`).join('');
+
+            // === Таблица по источникам === (только Источник + Лидов всего)
+            const usefulFields = ['leads_count'];
+
+            // Человекочитаемые названия групп
+            const GROUP_LABELS = { mrp: '📢 Источники Рекламы', nt: '📩 Прочие источники', seo: '🔍 SEO-трафик' };
+            const groupLabel = (code) => GROUP_LABELS[code] || code.toUpperCase();
+
+            // Карта название_источника(в нижнем регистре) → номер (из вкладки «Телефоны»)
+            const phoneByName = new Map();
+            const allOurPhones = [...(ourPhones?.static || []), ...(ourPhones?.dynamic || [])];
+            allOurPhones.forEach(p => {
+                if (p.name && p.number) {
+                    const key = String(p.name).toLowerCase().trim();
+                    if (!phoneByName.has(key)) phoneByName.set(key, p.number);
+                }
+            });
+            const findPhoneByName = (srcName) => {
+                if (!srcName || !phoneByName.size) return '';
+                const key = String(srcName).toLowerCase().trim();
+                if (phoneByName.has(key)) return phoneByName.get(key);
+                for (const [k, num] of phoneByName) {
+                    if (k === key) return num;
+                    if (k.includes(key) || key.includes(k)) return num;
+                }
+                return '';
+            };
+
+            // Из сценария + staff делаем карты: phone → name И surname → fullname
+            const employeeByPhone = new Map();
+            const employeesBySurname = new Map();
+            if (callerScheme) {
+                const scResult = callerScheme.scenario?.result || {};
+                const empAon = scResult.employee_aon || {};
+                const staffData = callerScheme.options;
+                const localNameById = {};
+                const tryName = (s) => {
+                    if (!s || typeof s !== 'object' || Array.isArray(s)) return false;
+                    const id = s.id ?? s.user_id ?? s.staff_id ?? s.employee_id;
+                    if (id == null) return false;
+                    const composed = [s.last_name, s.first_name, s.middle_name].filter(Boolean).join(' ').trim();
+                    const nm = s.name || s.fullname || s.full_name || s.title || composed || s.display_name || s.login || s.email;
+                    if (nm) { localNameById[String(id)] = String(nm); return true; }
+                    return false;
+                };
+                const walk = (node, d = 0) => {
+                    if (d > 6 || !node) return;
+                    if (Array.isArray(node)) { node.forEach(x => { if (!tryName(x)) walk(x, d+1); }); return; }
+                    if (typeof node === 'object') { if (tryName(node)) return; Object.values(node).forEach(v => walk(v, d+1)); }
+                };
+                walk(staffData);
+                Object.entries(empAon).forEach(([staffId, phone]) => {
+                    const name = localNameById[String(staffId)] || `staff #${staffId}`;
+                    const key = String(phone).trim();
+                    if (!employeeByPhone.has(key)) employeeByPhone.set(key, name);
+                });
+                // Карта фамилия → ФИО из staff endpoint
+                Object.values(localNameById).forEach(fullName => {
+                    const parts = String(fullName).trim().split(/\s+/);
+                    const surname = parts[0]?.toLowerCase();
+                    if (surname && surname.length >= 3 && /^[а-яёa-z]+$/i.test(surname)) {
+                        if (!employeesBySurname.has(surname)) employeesBySurname.set(surname, fullName);
+                    }
+                });
+            }
+
+            // ФОЛБЭК: используем локальный список сотрудников приложения
+            // (legalEmployees + individualEmployees + имена из CSV)
+            const localEmployees = new Set([
+                ...(typeof legalEmployees !== 'undefined' ? legalEmployees : []),
+                ...(typeof individualEmployees !== 'undefined' ? individualEmployees : []),
+                ...getAllUniqueNames().filter(n => n !== 'Не указан')
+            ]);
+            localEmployees.forEach(fullName => {
+                if (!fullName) return;
+                const parts = String(fullName).trim().split(/\s+/);
+                const surname = parts[0]?.toLowerCase();
+                if (surname && surname.length >= 3 && /^[а-яёa-z]+$/i.test(surname)) {
+                    if (!employeesBySurname.has(surname)) employeesBySurname.set(surname, fullName);
+                }
+            });
+            const findEmployeeByPhone = (phone) => phone ? (employeeByPhone.get(String(phone).trim()) || '') : '';
+            const findEmployeeBySourceName = (srcName) => {
+                if (!srcName || !employeesBySurname.size) return '';
+                const lower = String(srcName).toLowerCase();
+                for (const [surname, fullName] of employeesBySurname) {
+                    // \b — границы слов, чтобы "коваль" не цепляло "ковальский"
+                    const re = new RegExp(`(^|[\\s\\-_.,/])${surname}([\\s\\-_.,/0-9]|$)`, 'i');
+                    if (re.test(lower)) return fullName;
+                }
+                return '';
+            };
+
+            let tableHtml = '';
+            if (sources.length) {
+                const phoneHint = phoneByName.size
+                    ? `<span style="color:#64748b; font-weight:400; font-size:12px;">(${phoneByName.size})</span>`
+                    : `<span style="color:#ef4444; font-weight:400; font-size:12px;">— загрузите «📞 Телефоны»</span>`;
+                const empHint = employeeByPhone.size
+                    ? `<span style="color:#64748b; font-weight:400; font-size:12px;">(${employeeByPhone.size})</span>`
+                    : `<span style="color:#ef4444; font-weight:400; font-size:12px;">— загрузите «Сценарий»</span>`;
+                const head = `<th style="min-width:220px;">Источник</th><th style="width:170px;">Номер ${phoneHint}</th><th style="min-width:200px;">Сотрудник ${empHint}</th><th style="width:120px; text-align:center;">Отображаемый</th><th style="width:120px; text-align:right;">Лидов всего</th>`;
+
+                // Сортируем группы по убыванию лидов
+                const sortedSources = [...sources].sort(([, a], [, b]) => (b.leads_count || 0) - (a.leads_count || 0));
+
+                // Итоговая строка сверху
+                const totalRow = `<tr style="background:#fef9c3; font-weight:700;">
+                    <td>ИТОГО</td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td style="text-align:right;">${lpFormat(total.leads_count, 'leads_count')}</td>
+                </tr>`;
+
+                // Для каждой группы — заголовочная строка + под-источники (отсортированные по лидам)
+                const groupBlocks = sortedSources.map(([code, v]) => {
+                    const groupRow = `<tr style="background:#f1f5f9; font-weight:600;">
+                        <td>${groupLabel(code)}</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td style="text-align:right;">${lpFormat(v.leads_count, 'leads_count')}</td>
+                    </tr>`;
+                    const subs = extractSubRows(subgroups?.[code])
+                        .sort(([, a], [, b]) => (b.leads_count || 0) - (a.leads_count || 0));
+                    const subRows = subs.map(([name, sv]) => {
+                        const phone = findPhoneByName(name);
+                        const employee = findEmployeeBySourceName(name) || findEmployeeByPhone(phone);
+                        // Отображаемый = номер из этого источника закреплён за каким-то сотрудником как отображаемый
+                        const isDisplayed = phone && employeeByPhone.has(String(phone).trim());
+                        const phoneCell = phone
+                            ? `<td style="font-weight:600; color:#0369a1; white-space:nowrap;">${phone}</td>`
+                            : `<td style="color:#cbd5e1;">—</td>`;
+                        const empCell = employee
+                            ? `<td style="color:#166534;">${employee}</td>`
+                            : `<td style="color:#cbd5e1;">—</td>`;
+                        const displayedCell = !phone
+                            ? '<td style="color:#cbd5e1; text-align:center;">—</td>'
+                            : isDisplayed
+                                ? '<td style="text-align:center;"><span style="background:#dcfce7; color:#166534; padding:2px 10px; border-radius:4px; font-weight:600;">Да</span></td>'
+                                : '<td style="text-align:center;"><span style="color:#94a3b8;">Нет</span></td>';
+                        return `<tr>
+                            <td style="padding-left:32px; color:#475569;">↳ ${name}</td>
+                            ${phoneCell}
+                            ${empCell}
+                            ${displayedCell}
+                            <td style="text-align:right;">${lpFormat(sv.leads_count, 'leads_count')}</td>
+                        </tr>`;
+                    }).join('');
+                    return groupRow + subRows;
+                }).join('');
+
+                tableHtml = `
+                    <h4 style="margin: 16px 0 8px 0;">📊 Источники по количеству лидов</h4>
+                    <div class="table-container" style="max-height:600px; max-width:920px; overflow:auto;">
+                        <table style="font-size:13px;">
+                            <thead><tr>${head}</tr></thead>
+                            <tbody>${totalRow}${groupBlocks}</tbody>
+                        </table>
+                    </div>`;
+
+                // Карта: номер → список источников из вкладки «Телефоны»
+                // (name — это поле platform/ct_source_name из ourPhones)
+                const sourcesByPhone = new Map();
+                allOurPhones.forEach(p => {
+                    if (p.number) {
+                        const key = String(p.number).trim();
+                        const srcName = p.name || `id=${p.id}`;
+                        if (!sourcesByPhone.has(key)) sourcesByPhone.set(key, []);
+                        if (!sourcesByPhone.get(key).includes(srcName)) sourcesByPhone.get(key).push(srcName);
+                    }
+                });
+
+                // Дублируем таблицу «Отображаемые номера сотрудников» с колонкой «Источник»
+                const scheme = renderCallerSchemeTableHtml(sourcesByPhone);
+                if (scheme.count > 0 || callerScheme) {
+                    tableHtml += `
+                        <h4 style="margin: 24px 0 8px 0;">👤 Отображаемые номера сотрудников <span style="color:#64748b; font-weight:400;">(${scheme.count})</span></h4>
+                        ${scheme.defaultNumber ? `<p style="font-size:13px; color:#475569; margin: 0 0 8px 0;">📞 <strong>Общий отображаемый номер проекта:</strong> <span style="font-weight:600;">${scheme.defaultNumber}</span></p>` : ''}
+                        <p style="font-size:12px; color:#94a3b8; margin: 0 0 8px 0;">Голубым — источник, к которому привязан этот номер (берётся из платформы / источника коллтрекинга в «📞 Телефоны»).</p>
+                        <div class="table-container" style="max-height:500px; max-width:920px; overflow:auto; font-size:13px;">
+                            ${scheme.html}
+                        </div>`;
+                } else {
+                    tableHtml += `
+                        <h4 style="margin: 24px 0 8px 0;">👤 Отображаемые номера сотрудников</h4>
+                        <p style="color:#94a3b8;">Нет данных. Откройте вкладку «📞 Телефоны» и нажмите «⬇️ Загрузить сценарий», либо «🔄 Обновить всё» здесь.</p>`;
+                }
+            }
+
+            // === Графики ===
+            let chartHtml = '';
+            if (graphData.length) {
+                chartHtml = `
+                    <h4 style="margin: 20px 0 8px 0;">📈 Динамика по дням (${graphData.length} дн.)</h4>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                        <div style="background: white; border: 1px solid #eef2f6; border-radius: 12px; padding: 16px;">
+                            <div style="font-weight:600; margin-bottom: 8px; color:#475569; font-size:13px;">Лиды и сделки</div>
+                            <div style="position:relative; height: 260px;"><canvas id="lpStatsChart1"></canvas></div>
+                        </div>
+                        <div style="background: white; border: 1px solid #eef2f6; border-radius: 12px; padding: 16px;">
+                            <div style="font-weight:600; margin-bottom: 8px; color:#475569; font-size:13px;">Финансы</div>
+                            <div style="position:relative; height: 260px;"><canvas id="lpStatsChart2"></canvas></div>
+                        </div>
+                    </div>`;
+            }
+
+            tables.innerHTML = tableHtml + chartHtml;
+
+            // Рендер графиков
+            if (graphData.length) {
+                const labels = graphData.map(d => d.date);
+                const series = (field) => graphData.map(d => d.value?.[field] || 0);
+
+                if (lpStatsChart1) lpStatsChart1.destroy();
+                lpStatsChart1 = new Chart(document.getElementById('lpStatsChart1'), {
+                    type: 'line',
+                    data: {
+                        labels,
+                        datasets: [
+                            { label: 'Лидов', data: series('leads_count'), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', tension: 0.3, fill: true },
+                            { label: 'Из звонков', data: series('leads_from_call'), borderColor: '#0ea5e9', tension: 0.3 },
+                            { label: 'Сделок', data: series('deals_count'), borderColor: '#10b981', tension: 0.3 }
+                        ]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false } }
+                });
+
+                if (lpStatsChart2) lpStatsChart2.destroy();
+                lpStatsChart2 = new Chart(document.getElementById('lpStatsChart2'), {
+                    type: 'line',
+                    data: {
+                        labels,
+                        datasets: [
+                            { label: 'Расходы (₽)', data: series('expenses_sum'), borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.1)', tension: 0.3, fill: true },
+                            { label: 'Поступления (₽)', data: series('receipts_sum'), borderColor: '#06b6d4', tension: 0.3 },
+                            { label: 'Прибыль (₽)', data: series('profit'), borderColor: '#ef4444', tension: 0.3 }
+                        ]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false } }
+                });
+            }
+        }
+
+        // ---------- АВТОПРОВЕРКА ТБАНКА ЧЕРЕЗ CORS-ПРОКСИ ----------
+        // 200 на странице "who-called" = номер в базе ТБанка (вероятно спам/маркер)
+        // 404 = "Такого номера нет" = чистый номер
+        let tbankCheckAbort = false;
+
+        // Прокси возвращают тело HTML, мы ищем в нём маркеры
+        const CORS_PROXIES = [
+            {
+                name: 'corsproxy.io',
+                build: t => `https://corsproxy.io/?${encodeURIComponent(t)}`,
+                getHtml: async (res) => res.ok ? await res.text() : null
+            },
+            {
+                name: 'allorigins',
+                build: t => `https://api.allorigins.win/get?url=${encodeURIComponent(t)}`,
+                getHtml: async (res) => {
+                    if (!res.ok) return null;
+                    const j = await res.json();
+                    return j?.contents || null;
+                }
+            },
+            {
+                name: 'codetabs',
+                build: t => `https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(t)}`,
+                getHtml: async (res) => res.ok ? await res.text() : null
+            },
+            {
+                name: 'thingproxy',
+                build: t => `https://thingproxy.freeboard.io/fetch/${t}`,
+                getHtml: async (res) => res.ok ? await res.text() : null
+            }
+        ];
+
+        let tbankActiveProxy = null;
+
+        function classifyTbankHtml(html, phone) {
+            if (!html || html.length < 200) return 'error';
+
+            // 1. ЧИСТЫЙ — однозначный маркер
+            if (/Такого\s+номера\s+нет/i.test(html)) return 'clean';
+
+            // 2. Ищем поле "Категория номера: <слово>" — это бейдж типа Организация/Спам/Курьер
+            // На странице это либо ".....Категория номера:</...>...<...>Спам</..." либо рядом.
+            // Берём кусок HTML после фразы "Категория номера" и достаём первое слово в теге.
+            let category = null;
+            const ctxIdx = html.search(/Категория\s+номера/i);
+            if (ctxIdx >= 0) {
+                const slice = html.slice(ctxIdx, ctxIdx + 500);
+                // Пробуем разные форматы: тег с текстом, или просто текст после двоеточия
+                const m1 = slice.match(/Категория\s+номера[^<]*?:?\s*<[^>]+>\s*([^<]{2,40})</i);
+                const m2 = slice.match(/Категория\s+номера\s*:\s*([А-Яа-яёЁ\-]{2,40})/i);
+                category = (m1 && m1[1].trim()) || (m2 && m2[1].trim()) || null;
+            }
+            if (category) {
+                const c = category.toLowerCase();
+                console.log(`[tbank] ${phone} категория = "${category}"`);
+                if (c.includes('спам') || c.includes('мошенн')) return 'spam';
+                return 'info';
+            }
+
+            // 3. Резервные явные маркеры спама (без шума из футера)
+            if (/помечен\s+как\s+спам|номер\s+в\s+спам|спам[\s-]?звонок|спам[\s-]?номер/i.test(html)) {
+                return 'spam';
+            }
+
+            // 4. Если категории нет, но есть оп. данные — считаем info
+            if (/(принадлежит\s+компании|оператор\s+номера|вероятно,?\s+принадлежит)/i.test(html)) {
+                return 'info';
+            }
+
+            return 'unknown';
+        }
+
+        async function checkPhoneTbank(phone) {
+            const digits = phoneDigits(phone);
+            if (!digits || digits.length < 10) return 'unknown';
+            const target = `https://www.tbank.ru/oleg/who-called/info/${digits}/`;
+
+            const tryProxy = async (proxy) => {
+                try {
+                    const res = await fetch(proxy.build(target));
+                    const html = await proxy.getHtml(res);
+                    if (!html) {
+                        console.warn(`[tbank] ${proxy.name} ${phone} пустой ответ (status=${res.status})`);
+                        return null;
+                    }
+                    const cls = classifyTbankHtml(html, phone);
+                    console.log(`[tbank] ${proxy.name} ${phone} → ${cls} (html ${html.length}b)`);
+                    return cls;
+                } catch (e) {
+                    console.warn(`[tbank] ${proxy.name} ${phone} EXCEPTION:`, e.message);
+                    return null;
+                }
+            };
+
+            if (tbankActiveProxy) {
+                const cls = await tryProxy(tbankActiveProxy);
+                if (cls && cls !== 'error') return cls;
+                tbankActiveProxy = null;
+            }
+
+            for (const proxy of CORS_PROXIES) {
+                const cls = await tryProxy(proxy);
+                if (cls && cls !== 'error') { tbankActiveProxy = proxy; return cls; }
+            }
+            return 'error';
+        }
+
+        async function autoCheckTbankAll() {
+            const all = [...ourPhones.static, ...ourPhones.dynamic].filter(p => isPhoneValue(p.number));
+            if (!all.length) { showToast('Сначала загрузите номера'); return; }
+            const statusEl = document.getElementById('phonesStatus');
+            const btn = document.getElementById('phonesAutoCheckBtn');
+
+            if (btn.dataset.running === '1') {
+                tbankCheckAbort = true;
+                btn.textContent = '⏹ Останавливаю…';
+                return;
+            }
+
+            tbankCheckAbort = false;
+            btn.dataset.running = '1';
+            const origText = btn.textContent;
+            btn.textContent = '⏹ Остановить проверку';
+            btn.style.borderColor = '#ef4444';
+            btn.style.color = '#ef4444';
+
+            // Сбрасываем статусы в "проверяется"
+            all.forEach(p => { p.spamStatus = 'checking'; });
+            renderPhones();
+
+            let done = 0, clean = 0, spam = 0, info = 0, errors = 0;
+            for (const p of all) {
+                if (tbankCheckAbort) break;
+                statusEl.style.color = '#475569';
+                statusEl.textContent = `🔄 ${done + 1}/${all.length}: ${p.number} (✅ ${clean} · 🚫 ${spam} · ℹ️ ${info} · ❌ ${errors})`;
+                p.spamStatus = await checkPhoneTbank(p.number);
+                if (p.spamStatus === 'clean') clean++;
+                else if (p.spamStatus === 'spam') spam++;
+                else if (p.spamStatus === 'info') info++;
+                else errors++;
+                done++;
+                if (done % 5 === 0) {
+                    renderPhones();
+                    savePhonesToStorage();
+                }
+                await new Promise(r => setTimeout(r, 250));
+            }
+
+            all.forEach(p => { if (p.spamStatus === 'checking') p.spamStatus = null; });
+            renderPhones();
+            savePhonesToStorage();
+
+            btn.dataset.running = '0';
+            btn.textContent = origText;
+            btn.style.borderColor = '#0ea5e9';
+            btn.style.color = '#0369a1';
+            statusEl.style.color = tbankCheckAbort ? '#b45309' : '#065f46';
+            statusEl.textContent = `${tbankCheckAbort ? '⏹ Остановлено' : '✓ Готово'}. Проверено ${done}: ✅ чистых ${clean}, 🚫 СПАМ ${spam}, ℹ️ в базе ${info}, ❌ ошибок ${errors}.`;
+        }
+
+        function massSpamCheckOurPhones(service) {
+            const all = [...ourPhones.static, ...ourPhones.dynamic]
+                .map(p => p.number).filter(n => isPhoneValue(n));
+            const unique = [...new Set(all)];
+            if (!unique.length) { showToast('Сначала загрузите номера'); return; }
+            const label = service === 'yandex' ? 'Яндекс' : 'ТБанк';
+            const ok = confirm(`Открыть ${unique.length} вкладок (${label}) для проверки наших номеров на спам?\n\nЕсли браузер заблокирует — разрешите всплывающие окна.`);
+            if (!ok) return;
+            let opened = 0, blocked = 0;
+            unique.forEach(p => {
+                const url = service === 'yandex' ? yandexSpamUrl(p) : tbankSpamUrl(p);
+                const w = window.open(url, '_blank');
+                if (w) opened++; else blocked++;
+            });
+            showToast(blocked ? `Открыто ${opened}, заблокировано ${blocked}` : `Открыто ${opened} вкладок`);
+        }
+
+        function copyPhonesList() {
+            const all = [...ourPhones.static.map(p => ({...p, group: 'Статический'})),
+                         ...ourPhones.dynamic.map(p => ({...p, group: 'Динамический'}))];
+            if (!all.length) return showToast('Нет номеров для копирования');
+            const text = all.map(p => `${p.number}\t${p.name}\t${p.group}`).join('\n');
+            navigator.clipboard?.writeText(text).then(() => showToast('Список номеров скопирован'));
+        }
+
+        function getAllUniqueNames() {
+            const all = [...legalData, ...individualData, ...otherData];
+            return [...new Set(all.map(r => r._employee))].filter(n => n !== 'Не указан').sort();
+        }
+        
+        function updateSuggestions(filter = '') {
+            const names = getAllUniqueNames();
+            const filtered = filter ? names.filter(n => n.toLowerCase().includes(filter.toLowerCase())) : names;
+            suggestList.innerHTML = '';
+            if (filtered.length === 0) { suggestList.classList.add('hidden'); return; }
+            filtered.slice(0, 20).forEach(name => {
+                const li = document.createElement('li');
+                li.textContent = name;
+                li.addEventListener('click', () => { employeeSuggestInput.value = name; suggestList.classList.add('hidden'); });
+                suggestList.appendChild(li);
+            });
+            suggestList.classList.remove('hidden');
+        }
+        
+        employeeSuggestInput.addEventListener('input', (e) => updateSuggestions(e.target.value));
+        employeeSuggestInput.addEventListener('focus', () => updateSuggestions(employeeSuggestInput.value));
+        document.addEventListener('click', (e) => { if (!employeeSuggestInput.contains(e.target) && !suggestList.contains(e.target)) suggestList.classList.add('hidden'); });
+        
+        function addEmployeeToSet(name) {
+            if (!name) return;
+            const empSet = getCurrentEmployeeSet();
+            if (empSet) {
+                empSet.add(name);
+                saveAll();
+                renderEmployeeTags();
+                populateEmployeeFilter();
+                renderAll();
+            }
+        }
+        
+        addSelectedBtn.addEventListener('click', () => addEmployeeToSet(employeeSuggestInput.value.trim()));
+        addAllFromDataBtn.addEventListener('click', () => {
+            const allNames = getAllUniqueNames();
+            const empSet = getCurrentEmployeeSet();
+            const deptFilter = currentView === 'legal' ? 'legal' : 'individual';
+            let added = 0;
+            allNames.forEach(name => {
+                if (detectDepartment(name) === deptFilter) {
+                    empSet.add(name);
+                    added++;
+                }
+            });
+            saveAll();
+            renderEmployeeTags();
+            populateEmployeeFilter();
+            renderAll();
+            showToast(`Добавлено ${added} сотрудников (по отделу)`);
+        });
+        
+        function populateEmployeeFilter() {
+            const selEmps = Array.from(employeeFilter.selectedOptions).map(o=>o.value);
+            const data = getCurrentData();
+            let employees = new Set(data.map(r => r._employee));
+            if (currentView !== 'all') {
+                const empSet = getCurrentEmployeeSet();
+                empSet.forEach(e => employees.add(e));
+            }
+            const sorted = [...employees].sort();
+            employeeFilter.innerHTML = '';
+            sorted.forEach(e => {
+                const opt = new Option(e, e);
+                if (selEmps.includes(e)) opt.selected = true;
+                employeeFilter.add(opt);
+            });
+        }
+        
+        function renderEmployeeTags() {
+            if (currentView === 'all') return;
+            const empSet = getCurrentEmployeeSet();
+            const emps = [...empSet].sort();
+            employeeTagsContainer.innerHTML = emps.map(e => `
+                <span class="employee-tag">
+                    <span class="emp-name">${e}</span>
+                    <button class="edit-emp-btn" data-emp="${e}" title="Редактировать">✎</button>
+                    <button class="remove-emp-btn" data-emp="${e}" title="Удалить">✕</button>
+                </span>
+            `).join('');
+            currentCategoryLabel.textContent = currentView === 'legal' ? 'Юр.лица' : 'Физ.лица';
+        }
+        
+        function updatePresetSelect() {
+            presetSelect.innerHTML = '<option value="">— Загрузить пресет —</option>';
+            Object.keys(employeePresets).sort().forEach(name => presetSelect.add(new Option(name, name)));
+        }
+        
+        function renderAll() {
+            const phonesCard = document.getElementById('phonesCard');
+            const analyticsWrapper = document.getElementById('analyticsWrapper');
+            const journalWrapper = document.getElementById('journalWrapper');
+            const lpStatsCard = document.getElementById('lpStatsCard');
+            const callFiltersGroup = document.getElementById('callFiltersGroup');
+            const filtersCard = callFiltersGroup ? callFiltersGroup.closest('.card') : null;
+            const aiBox = document.querySelector('.ai-box');
+
+            // Видимость секций под текущий таб
+            analyticsWrapper.style.display = (currentTab === 'analytics') ? '' : 'none';
+            journalWrapper.classList.toggle('hidden', currentTab !== 'journal');
+            phonesCard.classList.toggle('hidden', currentTab !== 'phones');
+            lpStatsCard.classList.toggle('hidden', currentTab !== 'lpstats');
+
+            const isCallsTab = currentTab === 'analytics' || currentTab === 'journal';
+            if (filtersCard) filtersCard.style.display = isCallsTab ? '' : 'none';
+            employeePanelCard.classList.toggle('hidden', !isCallsTab || currentView === 'all');
+            if (aiBox) aiBox.style.display = (currentTab === 'analytics') ? '' : 'none';
+
+            // Кнопка отчёта по дозваниваемости относится к журналу
+            const reachBtn = document.getElementById('exportReachabilityBtn');
+            if (reachBtn) reachBtn.style.display = currentTab === 'journal' ? '' : 'none';
+
+            // Активная кнопка в навигации
+            document.querySelectorAll('#tabsNav .tab-btn').forEach(b => {
+                b.classList.toggle('active', b.dataset.tab === currentTab);
+            });
+
+            if (currentTab === 'phones') {
+                recordCountLabel.textContent = '';
+                renderPhones();
+                document.getElementById('activeFiltersContainer').classList.add('hidden');
+                return;
+            }
+            if (currentTab === 'lpstats') {
+                recordCountLabel.textContent = '';
+                renderLpStats();
+                document.getElementById('activeFiltersContainer').classList.add('hidden');
+                return;
+            }
+
+            const raw = getCurrentData();
+            const filtered = applyFilters(raw);
+            updateTypeAndStatusFilters(raw);
+
+            if (currentTab === 'analytics') {
+                updateKPIs(filtered);
+                updateCharts(filtered);
+                updateEmployeeTable(filtered);
+            } else if (currentTab === 'journal') {
+                renderCallsTable(filtered);
+                populateExportSelect(raw);
+            }
+
+            recordCountLabel.textContent = `Записей в разделе: ${raw.length} (отфильтровано: ${filtered.length})`;
+
+            if (isCallsTab && currentView !== 'all') {
+                renderEmployeeTags();
+                updatePresetSelect();
+                updateSuggestions();
+            }
+
+            renderActiveFilters();
+        }
+        
+        function renderActiveFilters() {
+            const active = [];
+            
+            const getSelected = (selectEl, category, labelMap) => {
+                Array.from(selectEl.selectedOptions).forEach(opt => {
+                    if (opt.value === 'all') return; // Пропускаем "Все даты" для чипсов
+                    active.push({ id: selectEl.id, value: opt.value, category: category, label: labelMap ? labelMap[opt.value] : opt.text });
+                });
+            };
+
+            getSelected(employeeFilter, 'Сотрудник');
+            getSelected(typeFilter, 'Тип');
+            getSelected(statusFilter, 'Статус');
+            getSelected(dateFilter, 'Дата');
+            
+            const durMap = { 'zero': '0 сек', 'less30': '< 30 сек', 'ge30': '≥ 30 сек' };
+            getSelected(durationFilter, 'Длительность', durMap);
+
+            if (active.length === 0) {
+                activeFiltersContainer.classList.add('hidden');
+                activeFiltersContainer.style.display = 'none';
+                activeFiltersList.innerHTML = '';
+                return;
+            }
+
+            activeFiltersContainer.classList.remove('hidden');
+            activeFiltersContainer.style.display = 'flex';
+            activeFiltersList.innerHTML = active.map(f => `
+                <span class="active-filter-tag">
+                    <b>${f.category}:</b> ${f.label}
+                    <button data-select-id="${f.id}" data-val="${f.value}" title="Удалить фильтр">✕</button>
+                </span>
+            `).join('');
+        }
+
+        function applyFilters(data) {
+            const empSel = Array.from(employeeFilter.selectedOptions).map(o=>o.value);
+            const typeSel = Array.from(typeFilter.selectedOptions).map(o=>o.value);
+            const statSel = Array.from(statusFilter.selectedOptions).map(o=>o.value);
+            const dateSel = Array.from(dateFilter.selectedOptions).map(o=>o.value);
+            const durSel = Array.from(durationFilter.selectedOptions).map(o=>o.value);
+            
+            let filtered = data;
+            
+            if(empSel.length) filtered = filtered.filter(r=>empSel.includes(r._employee));
+            if(typeSel.length) filtered = filtered.filter(r=>typeSel.includes(r['Тип звонка']));
+            if(statSel.length) filtered = filtered.filter(r=>statSel.includes(r['Статус']));
+            if(dateSel.length > 0 && !dateSel.includes('all')) filtered = filtered.filter(r=>dateSel.includes(r._date));
+            
+            // Фильтр длительности (множественный выбор)
+            if(durSel.length) {
+                filtered = filtered.filter(r => {
+                    let match = false;
+                    if(durSel.includes('zero') && r._duration === 0) match = true;
+                    if(durSel.includes('less30') && r._duration > 0 && r._duration < 30) match = true;
+                    if(durSel.includes('ge30') && r._duration >= 30) match = true;
+                    return match;
+                });
+            }
+            
+            const s = searchInput.value.toLowerCase();
+            if(s) filtered = filtered.filter(r=> Object.values(r).some(v=>String(v).toLowerCase().includes(s)));
+            return filtered;
+        }
+        
+        function updateTypeAndStatusFilters(data) {
+            const selTypes = Array.from(typeFilter.selectedOptions).map(o=>o.value);
+            const selStats = Array.from(statusFilter.selectedOptions).map(o=>o.value);
+            const selDates = Array.from(dateFilter.selectedOptions).map(o=>o.value);
+            
+            const types = [...new Set(data.map(r=>r['Тип звонка']))].filter(Boolean).sort();
+            const stats = [...new Set(data.map(r=>r['Статус']))].filter(Boolean).sort();
+            const dates = [...new Set(data.map(r=>r._date))].filter(Boolean).sort();
+            
+            typeFilter.innerHTML = ''; 
+            types.forEach(t => {
+                const opt = new Option(t, t);
+                if (selTypes.includes(t)) opt.selected = true;
+                typeFilter.add(opt);
+            });
+            
+            statusFilter.innerHTML = ''; 
+            stats.forEach(s => {
+                const opt = new Option(s, s);
+                if (selStats.includes(s)) opt.selected = true;
+                statusFilter.add(opt);
+            });
+            
+            dateFilter.innerHTML = '<option value="all">Все даты</option>';
+            dates.forEach(d => {
+                const opt = new Option(d, d);
+                if (selDates.includes(d)) opt.selected = true;
+                dateFilter.add(opt);
+            });
+            
+            // Если ничего не выбрано или выбрано "Все даты"
+            if (selDates.length === 0 || selDates.includes('all')) {
+                if (dateFilter.options.length > 0) dateFilter.options[0].selected = true;
+            }
+            
+            // Сохраняем текущее состояние для логики переключения дат
+            dateFilter.dataset.prev = JSON.stringify(Array.from(dateFilter.selectedOptions).map(o => o.value));
+        }
+        
+        function updateKPIs(data) {
+            const total = data.length;
+            const acc = data.filter(r=>(r['Статус']||'').toLowerCase().includes('принято')).length;
+            const miss = data.filter(r=>(r['Статус']||'').toLowerCase().includes('пропущено')).length;
+            const busy = data.filter(r=>(r['Статус']||'').toLowerCase().includes('занято')).length;
+            const sum = data.reduce((a,r)=>a+r._price,0);
+            const avg = total ? data.reduce((a,r)=>a+r._duration,0)/total : 0;
+            const kpis = [
+                {l:'Всего звонков', v:total, c:'#3b82f6'},
+                {l:'Принято', v:acc, c:'#10b981'},
+                {l:'Пропущено', v:miss, c:'#ef4444'},
+                {l:'Занято', v:busy, c:'#f59e0b'},
+                {l:'Сумма', v:sum.toFixed(2)+'₽', c:'#8b5cf6'},
+                {l:'Ср.длительность', v:formatDuration(avg), c:'#64748b'}
+            ];
+            kpiContainer.innerHTML = kpis.map(k=>`<div class="kpi-item" style="border-left-color:${k.c};"><div class="kpi-label">${k.l}</div><div class="kpi-value" onclick="copyValue('${k.v}')" title="Нажмите, чтобы скопировать">${k.v}</div></div>`).join('');
+        }
+        
+        function updateCharts(data) {
+            const st = {принято:0,пропущено:0,занято:0};
+            data.forEach(r=>{ 
+                const s=r['Статус']?.toLowerCase()||''; 
+                if(s.includes('принято'))st.принято++; 
+                else if(s.includes('пропущено'))st.пропущено++; 
+                else if(s.includes('занято'))st.занято++; 
+            });
+            
+            const totalStat = st.принято + st.пропущено + st.занято;
+            const pAcc = totalStat ? Math.round(st.принято/totalStat*100) : 0;
+            const pMiss = totalStat ? Math.round(st.пропущено/totalStat*100) : 0;
+            const pBusy = totalStat ? Math.round(st.занято/totalStat*100) : 0;
+
+            // Вывод процентов под графиком
+            statusLegend.innerHTML = `
+                <div style="color:#10b981;">Принято: <strong>${st.принято}</strong> <span class="perc-badge" style="color:#059669">${pAcc}%</span></div>
+                <div style="color:#ef4444;">Пропущено: <strong>${st.пропущено}</strong> <span class="perc-badge" style="color:#dc2626">${pMiss}%</span></div>
+                <div style="color:#f59e0b;">Занято: <strong>${st.занято}</strong> <span class="perc-badge" style="color:#d97706">${pBusy}%</span></div>
+            `;
+
+            if(statusChart) statusChart.destroy();
+            statusChart = new Chart(document.getElementById('statusChart'),{
+                type:'doughnut',
+                data:{
+                    labels:['Принято','Пропущено','Занято'],
+                    datasets:[{
+                        data:[st.принято,st.пропущено,st.занято],
+                        backgroundColor:['#10b981','#ef4444','#f59e0b']
+                    }]
+                },
+                options:{
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.label || '';
+                                    if (label) label += ': ';
+                                    let val = context.raw;
+                                    let dataset = context.dataset.data;
+                                    let sum = dataset.reduce((a, b) => a + b, 0);
+                                    let perc = sum > 0 ? Math.round((val * 100) / sum) : 0;
+                                    return label + val + ' (' + perc + '%)';
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            
+            const empMap = {};
+            data.forEach(r=>{ 
+                const e=r._employee; 
+                if(!empMap[e]) empMap[e]={acc:0,busy:0}; 
+                const sLow=(r['Статус']||'').toLowerCase();
+                if(sLow.includes('принято'))empMap[e].acc++;
+                else if(sLow.includes('занято'))empMap[e].busy++;
+            });
+            const sorted = Object.entries(empMap).sort((a,b)=>(b[1].acc+b[1].busy)-(a[1].acc+a[1].busy)).slice(0,5);
+            if(employeeChart) employeeChart.destroy();
+            employeeChart = new Chart(document.getElementById('employeeChart'),{
+                type:'bar',
+                data:{
+                    labels:sorted.map(e=>e[0]),
+                    datasets:[
+                        {label:'Принято',data:sorted.map(e=>e[1].acc),backgroundColor:'#10b981'},
+                        {label:'Занято',data:sorted.map(e=>e[1].busy),backgroundColor:'#f59e0b'}
+                    ]
+                },
+                options:{ indexAxis:'y' }
+            });
+            
+            const hours = Array(24).fill(0);
+            data.forEach(r=>{ if(r._hour!==undefined) hours[r._hour]++; });
+            if(hourlyChart) hourlyChart.destroy();
+            hourlyChart = new Chart(document.getElementById('hourlyChart'),{
+                type:'line',
+                data:{
+                    labels:Array.from({length:24},(_,i)=>`${i}:00`),
+                    datasets:[{label:'Всего звонков',data:hours,borderColor:'#3b82f6', tension: 0.3, fill:true, backgroundColor:'rgba(59, 130, 246, 0.1)'}]
+                }
+            });
+        }
+        
+        function updateEmployeeTable(data) {
+            const map = {};
+            data.forEach(r=>{ 
+                const e=r._employee; 
+                if(!map[e]) map[e]={total:0,acc:0,miss:0,busy:0,sum:0,dur:[]}; 
+                map[e].total++; map[e].sum+=r._price; 
+                if(r._duration>0) map[e].dur.push(r._duration); 
+                const s=r['Статус']?.toLowerCase()||''; 
+                if(s.includes('принято'))map[e].acc++; 
+                else if(s.includes('пропущено'))map[e].miss++; 
+                else if(s.includes('занято'))map[e].busy++; 
+            });
+            
+            const rows = Object.entries(map).sort((a,b)=>b[1].total-a[1].total);
+            employeeStatsBody.innerHTML = rows.map(([e,d])=>{
+                const pAcc = d.total ? Math.round((d.acc/d.total)*100) : 0;
+                const pMiss = d.total ? Math.round((d.miss/d.total)*100) : 0;
+                const pBusy = d.total ? Math.round((d.busy/d.total)*100) : 0;
+                const avgDur = formatDuration(d.dur.length ? d.dur.reduce((a,b)=>a+b,0)/d.dur.length : 0);
+                return `<tr>
+                    <td style="font-weight:500;">${e}</td>
+                    <td><b>${d.total}</b></td>
+                    <td>${d.acc} <span style="color:#10b981; font-size:11px; font-weight:600">(${pAcc}%)</span></td>
+                    <td>${d.miss} <span style="color:#ef4444; font-size:11px; font-weight:600">(${pMiss}%)</span></td>
+                    <td>${d.busy} <span style="color:#f59e0b; font-size:11px; font-weight:600">(${pBusy}%)</span></td>
+                    <td>${d.sum.toFixed(2)}</td>
+                    <td>${avgDur}</td>
+                </tr>`;
+            }).join('');
+        }
+        
+        // ---------- СПАМ-ПРОВЕРКА (Яндекс / ТБанк) ----------
+        function isPhoneValue(s) {
+            if (!s) return false;
+            const cleaned = String(s).replace(/[\s()+\-]/g, '');
+            return /^\d{6,15}$/.test(cleaned);
+        }
+        function phoneDigits(s) {
+            let d = String(s).replace(/\D/g, '');
+            if (d.length === 11 && d.startsWith('8')) d = '7' + d.slice(1);
+            if (d.length === 10) d = '7' + d;
+            return d;
+        }
+        function phoneE164(s) {
+            const d = phoneDigits(s);
+            return d ? '+' + d : '';
+        }
+        function yandexSpamUrl(phone) {
+            return `https://yandex.by/search/?text=${encodeURIComponent(phoneE164(phone))}&lr=154`;
+        }
+        function tbankSpamUrl(phone) {
+            return `https://www.tbank.ru/oleg/who-called/info/${phoneDigits(phone)}/`;
+        }
+        function renderCallsTable(data) {
+            callsHeader.innerHTML = '<tr>'+headers.map(h=>`<th>${h}</th>`).join('')+'</tr>';
+            callsBody.innerHTML = data.map(r=>`<tr>${headers.map(h=>{
+                let v=r[h]||'';
+                if(h.includes('Длительность')) v=formatDuration(v);
+                else if(h==='Цена') v=parseFloat(v).toFixed(2)+'₽';
+                else if(h==='Статус'){
+                    const vLow=v.toLowerCase();
+                    const cls=vLow.includes('принято')?'status-принято':vLow.includes('пропущено')?'status-пропущено':'status-занято';
+                    v=`<span class="status-badge ${cls}">${v}</span>`;
+                }
+                return `<td>${v}</td>`;
+            }).join('')}</tr>`).join('');
+        }
+        
+        function populateExportSelect(data) {
+            const emps = [...new Set(data.map(r=>r._employee))].sort();
+            exportEmployeeSelect.innerHTML = '';
+            emps.forEach(e=>exportEmployeeSelect.add(new Option(e,e)));
+        }
+        
+        // --- ЭКСПОРТ (Обновленная сводка по менеджерам) ---
+        
+        function getManagerSummaryData() {
+            const selEmps = Array.from(exportEmployeeSelect.selectedOptions).map(o=>o.value);
+            const selDates = Array.from(dateFilter.selectedOptions).map(o=>o.value);
+            let data = getCurrentData();
+            
+            if(selEmps.length) data = data.filter(r=>selEmps.includes(r._employee));
+            if(selDates.length > 0 && !selDates.includes('all')) data = data.filter(r=>selDates.includes(r._date));
+            
+            const map = new Map();
+            data.forEach(r=>{ 
+                const emp = r._employee; 
+                if(!map.has(emp)) map.set(emp,{total:0, acc:0, miss:0, busy:0, sum:0, dur:[]}); 
+                const rec=map.get(emp); 
+                rec.total++;
+                rec.sum+=r._price;
+                const s = r['Статус']?.toLowerCase() || '';
+                if(s.includes('принято')) rec.acc++; 
+                else if(s.includes('пропущено')) rec.miss++; 
+                else if(s.includes('занято')) rec.busy++; 
+                if(r._duration>0) rec.dur.push(r._duration); 
+            });
+            
+            return [...map.entries()].sort((a,b)=>b[1].total - a[1].total);
+        }
+
+        function exportXlsxManagerSummary() {
+            const summaryMap = getManagerSummaryData();
+            if(summaryMap.length === 0) return showToast('Нет данных для выгрузки');
+
+            let datesArr = Array.from(dateFilter.selectedOptions).map(o=>o.value);
+            if (datesArr.includes('all') || datesArr.length === 0) datesArr = [];
+            const activeDates = datesArr.length > 0 ? datesArr.join(', ') : 'Все даты';
+
+            const rows = [
+                ['Сводка по менеджерам', `Выбранные даты: ${activeDates}`],
+                [],
+                ['Сотрудник','Всего звонков','Принято','Пропущено','Занято','% Принято','% Пропущено','% Занято','Сумма (₽)','Ср.длительность']
+            ];
+            
+            for(let [emp,v] of summaryMap){ 
+                const avg = v.dur.length ? v.dur.reduce((a,b)=>a+b,0)/v.dur.length : 0; 
+                const pAcc = v.total ? Math.round((v.acc/v.total)*100) + '%' : '0%';
+                const pMiss = v.total ? Math.round((v.miss/v.total)*100) + '%' : '0%';
+                const pBusy = v.total ? Math.round((v.busy/v.total)*100) + '%' : '0%';
+                rows.push([emp, v.total, v.acc, v.miss, v.busy, pAcc, pMiss, pBusy, v.sum.toFixed(2), formatDuration(avg)]); 
+            }
+            
+            const wb = XLSX.utils.book_new(); 
+            const ws = XLSX.utils.aoa_to_sheet(rows); 
+            XLSX.utils.book_append_sheet(wb,ws,'Сводка по менеджерам'); 
+            XLSX.writeFile(wb,`Сводка_менеджеров_${currentView}.xlsx`); 
+            showToast('XLSX сводка готова');
+        }
+        
+        function exportCsvManagerSummary() {
+            const summaryMap = getManagerSummaryData();
+            if(summaryMap.length === 0) return showToast('Нет данных для выгрузки');
+
+            let datesArr = Array.from(dateFilter.selectedOptions).map(o=>o.value);
+            if (datesArr.includes('all') || datesArr.length === 0) datesArr = [];
+            const activeDates = datesArr.length > 0 ? datesArr.join(' / ') : 'Все даты';
+
+            let csv = `Отчет по менеджерам. Даты: ${activeDates}\n`;
+            csv += 'Сотрудник,Всего звонков,Принято,Пропущено,Занято,% Принято,% Пропущено,% Занято,Сумма,Ср.длительность\n';
+            for(let [emp,v] of summaryMap){ 
+                const avg = v.dur.length ? v.dur.reduce((a,b)=>a+b,0)/v.dur.length : 0; 
+                const pAcc = v.total ? Math.round((v.acc/v.total)*100) + '%' : '0%';
+                const pMiss = v.total ? Math.round((v.miss/v.total)*100) + '%' : '0%';
+                const pBusy = v.total ? Math.round((v.busy/v.total)*100) + '%' : '0%';
+                const empEsc = `"${emp.replace(/"/g, '""')}"`;
+                csv+=`${empEsc},${v.total},${v.acc},${v.miss},${v.busy},${pAcc},${pMiss},${pBusy},${v.sum.toFixed(2)},${formatDuration(avg)}\n`; 
+            }
+            
+            const blob = new Blob(['\ufeff'+csv],{type:'text/csv'}); 
+            const a=document.createElement('a'); 
+            a.href=URL.createObjectURL(blob); 
+            a.download=`Сводка_менеджеров_${currentView}.csv`; 
+            a.click();
+        }
+        
+        function exportFullCsv() {
+            const data = getCurrentData(); if(!data.length) return;
+            const csv = Papa.unparse(data); 
+            const blob = new Blob(['\ufeff'+csv],{type:'text/csv'}); 
+            const a=document.createElement('a'); 
+            a.href=URL.createObjectURL(blob); 
+            a.download=`Полный_журнал_${currentView}.csv`; 
+            a.click();
+        }
+        
+        // --- НОВЫЙ ОТЧЕТ: Дозваниваемость (Сводка Физ + КАЖДЫЙ сотрудник на новом листе) ---
+        function exportReachabilityReport() {
+            const wb = XLSX.utils.book_new();
+            let hasData = false;
+            
+            let selDates = Array.from(dateFilter.selectedOptions).map(o=>o.value);
+            if (selDates.includes('all') || selDates.length === 0) selDates = [];
+            const activeDates = selDates.length > 0 ? selDates.join(', ') : 'Все даты';
+            
+            let currentIndData = individualData;
+            let currentLegData = legalData;
+            
+            // Если выбран фильтр по датам - применяем его к выгрузке
+            if(selDates.length > 0) {
+                currentIndData = currentIndData.filter(r => selDates.includes(r._date));
+                currentLegData = currentLegData.filter(r => selDates.includes(r._date));
+            }
+            
+            // 1. Физ.лица (Все вместе на одном листе - Сводка)
+            const indStats = new Map();
+            currentIndData.forEach(r => {
+                const emp = r._employee;
+                if(!indStats.has(emp)) indStats.set(emp, { total:0, acc:0, miss:0, busy:0 });
+                const st = indStats.get(emp);
+                st.total++;
+                const s = r['Статус']?.toLowerCase() || '';
+                if(s.includes('принято')) st.acc++;
+                else if(s.includes('пропущено')) st.miss++;
+                else if(s.includes('занято')) st.busy++;
+            });
+            
+            if (indStats.size > 0) {
+                hasData = true;
+                const indRows = [
+                    ['Отчет по дозваниваемости (Физ.лица)', `Даты: ${activeDates}`],
+                    [],
+                    ['Сотрудник (Физ.лица)', 'Всего звонков', 'Принято', 'Пропущено', 'Занято', 'Дозваниваемость (%)']
+                ];
+                [...indStats.entries()].sort((a,b)=>b[1].total - a[1].total).forEach(([emp, v]) => {
+                    const perc = v.total ? Math.round((v.acc / v.total) * 100) : 0;
+                    indRows.push([emp, v.total, v.acc, v.miss, v.busy, `${perc}%`]);
+                });
+                
+                // Детализация по датам для физ.лиц (чтобы быстро видеть ситуацию по дням)
+                indRows.push([]);
+                indRows.push(['Детализация по датам (Физ.лица общая):']);
+                indRows.push(['Дата', 'Всего звонков', 'Принято', 'Пропущено', 'Занято', 'Дозваниваемость (%)']);
+                
+                const indDateMap = new Map();
+                currentIndData.forEach(r => {
+                    const d = r._date || 'Неизвестно';
+                    if(!indDateMap.has(d)) indDateMap.set(d, { total:0, acc:0, miss:0, busy:0 });
+                    const st = indDateMap.get(d);
+                    st.total++;
+                    const s = r['Статус']?.toLowerCase() || '';
+                    if(s.includes('принято')) st.acc++;
+                    else if(s.includes('пропущено')) st.miss++;
+                    else if(s.includes('занято')) st.busy++;
+                });
+                
+                [...indDateMap.entries()].sort((a,b)=>a[0].localeCompare(b[0])).forEach(([date, v]) => {
+                    const dPerc = v.total ? Math.round((v.acc / v.total) * 100) : 0;
+                    indRows.push([date, v.total, v.acc, v.miss, v.busy, `${dPerc}%`]);
+                });
+
+                const wsInd = XLSX.utils.aoa_to_sheet(indRows);
+                XLSX.utils.book_append_sheet(wb, wsInd, 'Физ.лица (Сводка)');
+            }
+            
+            // 2. Листы для КАЖДОГО сотрудника (и Юр, и Физ.лица)
+            const allStatsByEmp = new Map();
+            [...currentIndData, ...currentLegData].forEach(r => {
+                const emp = r._employee;
+                if(!allStatsByEmp.has(emp)) allStatsByEmp.set(emp, []);
+                allStatsByEmp.get(emp).push(r);
+            });
+            
+            allStatsByEmp.forEach((calls, emp) => {
+                hasData = true;
+                let total = 0, acc = 0, miss = 0, busy = 0;
+                const dateMap = new Map();
+                
+                calls.forEach(r => {
+                    total++;
+                    const s = r['Статус']?.toLowerCase() || '';
+                    let isAcc = false, isMiss = false, isBusy = false;
+                    
+                    if (s.includes('принято')) { acc++; isAcc = true; }
+                    else if (s.includes('пропущено')) { miss++; isMiss = true; }
+                    else if (s.includes('занято')) { busy++; isBusy = true; }
+                    
+                    const d = r._date || 'Неизвестно';
+                    if(!dateMap.has(d)) dateMap.set(d, { total:0, acc:0, miss:0, busy:0 });
+                    const dst = dateMap.get(d);
+                    dst.total++;
+                    if(isAcc) dst.acc++;
+                    if(isMiss) dst.miss++;
+                    if(isBusy) dst.busy++;
+                });
+                
+                const overallPerc = total ? Math.round((acc / total) * 100) : 0;
+                
+                const empRows = [
+                    [`Аналитика по сотруднику: ${emp}`],
+                    [`Даты отчета: ${activeDates}`],
+                    ['Всего звонков', total],
+                    ['Принято', acc],
+                    ['Пропущено', miss],
+                    ['Занято', busy],
+                    ['Общая дозваниваемость', `${overallPerc}%`],
+                    [],
+                    ['Дата', 'Всего звонков', 'Принято', 'Пропущено', 'Занято', 'Дозваниваемость (%)']
+                ];
+                
+                [...dateMap.entries()].sort((a,b)=>a[0].localeCompare(b[0])).forEach(([date, v]) => {
+                    const dPerc = v.total ? Math.round((v.acc / v.total) * 100) : 0;
+                    empRows.push([date, v.total, v.acc, v.miss, v.busy, `${dPerc}%`]);
+                });
+                
+                const wsEmp = XLSX.utils.aoa_to_sheet(empRows);
+                
+                // Имя листа максимум 31 символ, убираем запрещенные символы Excel
+                let sheetName = emp.replace(/[\[\]\*\\\/\?:]/g, '').substring(0, 26).trim() || 'Менеджер';
+                
+                let counter = 1;
+                let finalSheetName = sheetName;
+                while(wb.SheetNames.includes(finalSheetName)) {
+                    finalSheetName = `${sheetName.substring(0, 23)}_${counter}`;
+                    counter++;
+                }
+                
+                XLSX.utils.book_append_sheet(wb, wsEmp, finalSheetName);
+            });
+            
+            if (!hasData) return showToast('Нет данных Физ/Юр для формирования отчета');
+            
+            XLSX.writeFile(wb, `Отчет_Дозваниваемость.xlsx`);
+            showToast('Отчет по дозваниваемости готов');
+        }
+
+        // --- ИНТЕГРАЦИЯ GEMINI API ---
+        async function fetchGeminiAI() {
+            const data = applyFilters(getCurrentData());
+            if (data.length === 0) {
+                showToast("Нет данных для анализа");
+                return;
+            }
+            
+            runAiBtn.disabled = true;
+            aiLoading.style.display = 'block';
+            aiResult.style.display = 'none';
+            
+            const total = data.length;
+            const acc = data.filter(r=>(r['Статус']||'').toLowerCase().includes('принято')).length;
+            const miss = data.filter(r=>(r['Статус']||'').toLowerCase().includes('пропущено')).length;
+            const sum = data.reduce((a,r)=>a+r._price,0);
+            const pAcc = total ? Math.round((acc/total)*100) : 0;
+            const pMiss = total ? Math.round((miss/total)*100) : 0;
+            
+            const prompt = `Вы - эксперт-аналитик колл-центра. Проанализируйте следующие данные и дайте краткие рекомендации по улучшению работы (3-4 абзаца).
+Текущая выборка (${currentView === 'all' ? 'Все звонки' : currentView === 'legal' ? 'Юр.лица' : 'Физ.лица'}):
+- Всего звонков: ${total}
+- Дозваниваемость (Принято): ${pAcc}% (${acc} шт.)
+- Пропущено: ${pMiss}% (${miss} шт.)
+- Затраты/Выручка: ${sum.toFixed(2)} руб.
+
+Напиши профессиональный, но понятный вывод. Выдели сильные и слабые стороны. Форматируй текст чисто, без Markdown-звездочек, используй обычные абзацы.`;
+
+            const delays = [1000, 2000, 4000, 8000, 16000];
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const payload = { contents: [{ parts: [{ text: prompt }] }] };
+
+            try {
+                let aiText = '';
+                for (let i = 0; i < 5; i++) {
+                    try {
+                        const response = await fetch(url, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                        const result = await response.json();
+                        aiText = result.candidates?.[0]?.content?.parts?.[0]?.text || "Не удалось сгенерировать ответ.";
+                        break;
+                    } catch (e) {
+                        if (i === 4) throw e;
+                        await new Promise(r => setTimeout(r, delays[i]));
+                    }
+                }
+                aiResult.textContent = aiText;
+                aiResult.style.display = 'block';
+            } catch (error) {
+                aiResult.textContent = "Ошибка при обращении к ИИ: " + error.message;
+                aiResult.style.display = 'block';
+            } finally {
+                runAiBtn.disabled = false;
+                aiLoading.style.display = 'none';
+            }
+        }
+        
+        // --- Обработчики ---
+        function handleCsvUpload(file) {
+            Papa.parse(file, {header:true, skipEmptyLines:true, encoding:'UTF-8', complete:(res)=>{
+                const { legal, individual, other } = processRawData(res.data);
+                legalData = [...legalData, ...legal];
+                individualData = [...individualData, ...individual];
+                otherData = [...otherData, ...other];
+                saveAll();
+                switchView(); 
+                showToast(`Загружено: Юр. ${legal.length}, Физ. ${individual.length}, Прочие ${other.length}`);
+                csvFileInput.value = '';
+            }});
+        }
+        
+        function switchView() {
+            currentView = viewModeSelect.value;
+            populateEmployeeFilter();
+            employeeFilter.selectedIndex = -1;
+            typeFilter.selectedIndex = -1;
+            statusFilter.selectedIndex = -1;
+            dateFilter.selectedIndex = -1;
+            durationFilter.selectedIndex = -1;
+            searchInput.value = '';
+            renderAll();
+        }
+        
+        function clearCurrentData() {
+            if (currentView === 'all') {
+                if(confirm('Очистить ВСЕ данные (Юр, Физ, Прочие)?')) {
+                    legalData = []; individualData = []; otherData = []; saveAll(); switchView(); showToast('Все данные очищены');
+                }
+            } else {
+                if(confirm(`Очистить данные отдела "${currentView}"?`)) {
+                    if (currentView === 'legal') legalData = [];
+                    else if (currentView === 'individual') individualData = [];
+                    saveAll(); switchView(); showToast('Данные раздела очищены');
+                }
+            }
+        }
+        
+        function saveCurrentAsPreset() {
+            const name = presetName.value.trim();
+            if(!name) return showToast('Введите имя пресета');
+            employeePresets[name] = { legal: [...legalEmployees], individual: [...individualEmployees] };
+            saveAll(); updatePresetSelect(); presetName.value = ''; showToast(`Пресет "${name}" сохранён`);
+        }
+        
+        function loadPreset(name) {
+            const preset = employeePresets[name]; if(!preset) return;
+            legalEmployees = new Set(preset.legal); individualEmployees = new Set(preset.individual);
+            saveAll(); switchView(); showToast(`Пресет "${name}" загружен`);
+        }
+        
+        // Инициализация
+        viewModeSelect.addEventListener('change', switchView);
+        togglePanel.addEventListener('click', () => {
+            panelContent.style.display = panelContent.style.display === 'none' ? 'block' : 'none';
+            toggleIcon.textContent = panelContent.style.display === 'none' ? '▶' : '▼';
+        });
+        
+        activeFiltersList.addEventListener('click', (e) => {
+            if (e.target.tagName === 'BUTTON') {
+                const selectId = e.target.dataset.selectId;
+                const val = e.target.dataset.val;
+                const selectEl = document.getElementById(selectId);
+                if(selectEl) {
+                    Array.from(selectEl.options).forEach(opt => { if (opt.value === val) opt.selected = false; });
+                    renderAll();
+                }
+            }
+        });
+        
+        employeeTagsContainer.addEventListener('click', (e) => {
+            const target = e.target;
+            const tag = target.closest('.employee-tag'); if(!tag) return;
+            const emp = target.dataset.emp || tag.querySelector('.remove-emp-btn')?.dataset.emp;
+            if(!emp) return;
+            const empSet = getCurrentEmployeeSet();
+            if(target.classList.contains('remove-emp-btn')) {
+                if(empSet && empSet.delete(emp)) { saveAll(); renderEmployeeTags(); populateEmployeeFilter(); renderAll(); showToast(`Сотрудник удалён`); }
+            } else if(target.classList.contains('edit-emp-btn')) {
+                const newName = prompt('Введите новое имя', emp);
+                if(newName && newName.trim() && newName !== emp) { empSet.delete(emp); empSet.add(newName.trim()); saveAll(); renderEmployeeTags(); populateEmployeeFilter(); renderAll(); showToast('Имя обновлено'); }
+            }
+        });
+        addFromClipboardBtn.addEventListener('click', async () => {
+            try { const text = await navigator.clipboard.readText(); const names = text.split(/[\n,;]+/).map(s => s.trim()).filter(s => s); if(names.length === 0) return showToast('Буфер пуст'); const empSet = getCurrentEmployeeSet(); names.forEach(n => empSet.add(n)); saveAll(); renderEmployeeTags(); populateEmployeeFilter(); renderAll(); showToast(`Добавлено сотрудников: ${names.length}`); } catch { showToast('Не удалось прочитать буфер'); }
+        });
+        savePresetBtn.addEventListener('click', saveCurrentAsPreset);
+        presetSelect.addEventListener('change', () => { if(presetSelect.value) loadPreset(presetSelect.value); });
+        deletePresetBtn.addEventListener('click', () => { const name = presetSelect.value; if(!name) return; delete employeePresets[name]; saveAll(); updatePresetSelect(); showToast(`Пресет "${name}" удалён`); });
+        
+        function init() {
+            loadAll();
+            loadPhonesFromStorage();
+            loadLpStatsFromStorage();
+            loadCallerSchemeFromStorage();
+            legalData = enrichData(legalData); individualData = enrichData(individualData); otherData = enrichData(otherData);
+
+            // Восстанавливаем активный таб
+            currentTab = localStorage.getItem(TAB_STORAGE) || 'analytics';
+
+            // Обработчики табов
+            document.getElementById('tabsNav').addEventListener('click', (e) => {
+                const btn = e.target.closest('.tab-btn');
+                if (!btn) return;
+                currentTab = btn.dataset.tab;
+                localStorage.setItem(TAB_STORAGE, currentTab);
+                renderAll();
+            });
+
+            // Дефолтные даты для LP-stats: сегодня
+            const today = new Date().toISOString().slice(0, 10);
+            const lpsFrom = document.getElementById('lpStatsFrom');
+            const lpsTo = document.getElementById('lpStatsTo');
+            if (lpStatsCache && lpStatsCache.fromIso) lpsFrom.value = lpStatsCache.fromIso; else lpsFrom.value = today;
+            if (lpStatsCache && lpStatsCache.toIso) lpsTo.value = lpStatsCache.toIso; else lpsTo.value = today;
+            document.getElementById('lpStatsFetchBtn').addEventListener('click', lptFetchStats);
+            document.getElementById('lpStatsRefreshAllBtn').addEventListener('click', async () => {
+                const btn = document.getElementById('lpStatsRefreshAllBtn');
+                const statusEl = document.getElementById('lpStatsStatus');
+                btn.disabled = true;
+                const origText = btn.textContent;
+                try {
+                    statusEl.style.color = '#475569';
+                    btn.textContent = '🔄 Шаг 1/3: Номера...';
+                    statusEl.textContent = '🔄 Шаг 1/3: Перезагружаю список наших номеров...';
+                    await lptFetchPhones();
+                    btn.textContent = '🔄 Шаг 2/3: Сценарий...';
+                    statusEl.textContent = '🔄 Шаг 2/3: Перезагружаю сценарий (сотрудники)...';
+                    await lptFetchCallerScheme();
+                    btn.textContent = '🔄 Шаг 3/3: Статистика...';
+                    statusEl.textContent = '🔄 Шаг 3/3: Загружаю статистику...';
+                    await lptFetchStats();
+                    statusEl.style.color = '#065f46';
+                    statusEl.textContent = '✓ Всё обновлено. Удалённые номера убраны из таблицы.';
+                } catch (e) {
+                    statusEl.style.color = '#b91c1c';
+                    statusEl.textContent = '❌ ' + e.message;
+                } finally {
+                    btn.textContent = origText;
+                    btn.disabled = false;
+                }
+            });
+
+            switchView();
+            lptInit();
+            document.getElementById('phonesFetchBtn').addEventListener('click', lptFetchPhones);
+            document.getElementById('phonesCopyBtn').addEventListener('click', copyPhonesList);
+            document.getElementById('phonesSpamYandexBtn').addEventListener('click', () => massSpamCheckOurPhones('yandex'));
+            document.getElementById('phonesSpamTbankBtn').addEventListener('click', () => massSpamCheckOurPhones('tbank'));
+            document.getElementById('phonesAutoCheckBtn').addEventListener('click', autoCheckTbankAll);
+            document.getElementById('callerSchemeFetchBtn').addEventListener('click', lptFetchCallerScheme);
+            renderCallerScheme(); // сразу показываем сохранённое
+            uploadCsvBtn.addEventListener('click', ()=>csvFileInput.click());
+            csvFileInput.addEventListener('change', e=>{ if(e.target.files[0]) handleCsvUpload(e.target.files[0]); });
+            clearDataBtn.addEventListener('click', clearCurrentData);
+            resetFiltersBtn.addEventListener('click', ()=>{ 
+                employeeFilter.selectedIndex=-1; 
+                typeFilter.selectedIndex=-1; 
+                statusFilter.selectedIndex=-1; 
+                dateFilter.selectedIndex=-1;
+                durationFilter.selectedIndex=-1; 
+                searchInput.value=''; 
+                renderAll(); 
+            });
+            searchInput.addEventListener('input', renderAll);
+            employeeFilter.addEventListener('change', renderAll); 
+            typeFilter.addEventListener('change', renderAll); 
+            statusFilter.addEventListener('change', renderAll);
+            
+            // Умная логика выбора дат (Все даты vs Конкретные)
+            dateFilter.addEventListener('change', function() {
+                const prev = this.dataset.prev ? JSON.parse(this.dataset.prev) : ['all'];
+                const curr = Array.from(this.selectedOptions).map(o => o.value);
+                
+                if (curr.includes('all') && !prev.includes('all')) {
+                    // Только что выбрали "Все даты" -> снимаем остальные
+                    Array.from(this.options).forEach(o => { if (o.value !== 'all') o.selected = false; });
+                } else if (curr.includes('all') && curr.length > 1 && prev.includes('all')) {
+                    // Выбрали конкретную дату, пока было "Все даты" -> снимаем "Все даты"
+                    Array.from(this.options).forEach(o => { if (o.value === 'all') o.selected = false; });
+                }
+                
+                this.dataset.prev = JSON.stringify(Array.from(this.selectedOptions).map(o => o.value));
+                renderAll();
+            });
+            
+            durationFilter.addEventListener('change', renderAll);
+            
+            // Привязка новых функций экспорта и ИИ
+            document.getElementById('exportXlsxManagerBtn').addEventListener('click', exportXlsxManagerSummary);
+            document.getElementById('exportCsvManagerBtn').addEventListener('click', exportCsvManagerSummary);
+            document.getElementById('exportFullCsvBtn').addEventListener('click', exportFullCsv);
+            exportReachabilityBtn.addEventListener('click', exportReachabilityReport);
+            runAiBtn.addEventListener('click', fetchGeminiAI);
+        }
+        init();
+    })();
+</script>
+</body>
+</html>

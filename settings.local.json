@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:github.com)",
+      "WebSearch",
+      "WebFetch(domain:docs.direct.lptracker.ru)",
+      "Bash(ls \"c:\\\\Users\\\\Admin\\\\Desktop\\\\Аналитика звонков 2\\\\\")",
+      "Read(//c/Users/Admin/Desktop/**)",
+      "WebFetch(domain:www.tbank.ru)"
+    ]
+  }
+}
